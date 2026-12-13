@@ -2,14 +2,13 @@
   "name": "ctx-bridge",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
   "type": "module",
   "bin": {
     "ctx-bridge": "./dist/cli/index.js"
   },
   "scripts": {
     "build": "tsc",
-    "test": "node --import tsx --test tests/**/*.test.ts",
+    "test": "node scripts/run-tests.mjs",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [],
@@ -20,7 +19,8 @@
     "commander": "^14.0.3"
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
-    "typescript": "^7.0.2"
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
   }
 }
