@@ -1,0 +1,6 @@
+cat << 'EOF' > .gitignore
+node_modules/
+dist/
+.ctx/
+*.tmp
+EOF
