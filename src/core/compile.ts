@@ -179,11 +179,14 @@ function mergeRejected(
   return out;
 }
 
+/** An unknown (null) session id is compatible with any other: MCP checkpoints and manual captures have none. */
+const sessionsCompatible = (a: string | null, b: string | null): boolean => a === null || b === null || a === b;
+
 /** Merge one capture into the stored state. Pure. captureSeq is existing + 1. */
 export function mergeStates(existing: HandoffState | null, fresh: Fresh): HandoffState {
   const sameContext =
     existing !== null &&
-    existing.capture.sourceSessionId === fresh.capture.sourceSessionId &&
+    sessionsCompatible(existing.capture.sourceSessionId, fresh.capture.sourceSessionId) &&
     existing.workspace.baseCommitSha === fresh.workspace.baseCommitSha;
   const old = existing?.summary;
 
@@ -200,6 +203,7 @@ export function mergeStates(existing: HandoffState | null, fresh: Fresh): Handof
     capture: {
       schemaVersion: SCHEMA_VERSION,
       ...fresh.capture,
+      sourceSessionId: fresh.capture.sourceSessionId ?? existing?.capture.sourceSessionId ?? null,
       captureSeq: (existing?.capture.captureSeq ?? 0) + 1,
     },
     summary: {
@@ -237,4 +241,70 @@ export async function runCapture(
   if (opts.dryRun) return { state: mergeStates(opts.existing ?? null, fresh), written: false };
   const state = updateState(resolveStoreRoot(input.cwd), (existing) => mergeStates(existing, fresh), opts.store);
   return { state, written: true };
+}
+
+// ---- agent checkpoint (MCP checkpoint_state) ----------------------------
+
+export const CHECKPOINT_FIELD_CHARS = 1000;
+export const CHECKPOINT_GOAL_CHARS = 500;
+export const CHECKPOINT_REJECTED_ITEM_CHARS = 200;
+export const CHECKPOINT_REJECTED_KEPT = 20;
+
+export interface Checkpoint {
+  goal?: string;
+  status?: HandoffStatus;
+  nextStep?: string;
+  /** string sets it, null explicitly clears it, undefined leaves it alone */
+  blocker?: string | null;
+  rejectedApproaches?: string[];
+  note?: string;
+}
+
+const agentValue = (text: string, max: number): Tagged<string> | null => {
+  const t = redactAndTruncate(text.trim(), max, "start").text;
+  return t ? { value: t, source: "agent_recorded" } : null;
+};
+
+/**
+ * Git facts are refreshed by the normal merge; then ONLY the supplied fields are overlaid as
+ * agent_recorded (redacted, capped). Fields left undefined keep their stored values.
+ */
+export function applyCheckpoint(existing: HandoffState | null, fresh: Fresh, cp: Checkpoint): HandoffState {
+  const base = mergeStates(existing, fresh);
+  const summary = { ...base.summary };
+  const evidence = { ...base.evidence };
+
+  summary.status = cp.status ?? existing?.summary.status ?? base.summary.status;
+  const goal = cp.goal === undefined ? null : agentValue(cp.goal, CHECKPOINT_GOAL_CHARS);
+  if (goal) summary.goal = goal;
+  const next = cp.nextStep === undefined ? null : agentValue(cp.nextStep, CHECKPOINT_FIELD_CHARS);
+  if (next) summary.nextStep = next;
+
+  if (cp.blocker === null) summary.activeBlocker = null;
+  else if (cp.blocker !== undefined) summary.activeBlocker = agentValue(cp.blocker, CHECKPOINT_FIELD_CHARS) ?? summary.activeBlocker;
+
+  if (cp.rejectedApproaches?.length) {
+    const merged = [...summary.rejectedApproaches];
+    for (const r of cp.rejectedApproaches) {
+      const v = agentValue(r, CHECKPOINT_REJECTED_ITEM_CHARS);
+      if (v && !merged.some((m) => m.value === v.value)) merged.push(v);
+    }
+    summary.rejectedApproaches = merged.slice(-CHECKPOINT_REJECTED_KEPT);
+  }
+
+  const note = cp.note === undefined ? null : agentValue(cp.note, NOTE_MAX_CHARS);
+  if (note) evidence.lastAssistantNote = note;
+
+  return { ...base, summary, evidence };
+}
+
+/** Re-read git, merge, overlay the agent-supplied fields, and write atomically under one lock hold. */
+export async function runCheckpoint(
+  input: { cwd: string; agent: "claude-code" | "codex"; sessionId?: string | null; now?: Date },
+  cp: Checkpoint,
+  opts: { store?: StoreOptions } = {},
+): Promise<HandoffState> {
+  if (!fs.existsSync(input.cwd)) throw new Error(`cwd does not exist: ${input.cwd}`);
+  const fresh = await compileFresh({ ...input, trigger: "mcp_checkpoint" });
+  return updateState(resolveStoreRoot(input.cwd), (existing) => applyCheckpoint(existing, fresh, cp), opts.store);
 }

@@ -5,17 +5,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { ctxPaths, readState } from "../src/core/store.js";
+import { ensureBuilt } from "./helpers/build.js";
 import { git, makeRepo, rm, write } from "./helpers/repo.js";
 import { assistantText, toolResult, toolUse, userText, writeTranscript } from "./helpers/transcript.js";
 
-const root = path.resolve(import.meta.dirname, "..");
-const cli = path.join(root, "dist", "cli", "index.js");
-
-before(() => {
-  const tsc = path.join(root, "node_modules", "typescript", "bin", "tsc");
-  const r = spawnSync(process.execPath, [tsc, "-p", "tsconfig.json"], { cwd: root, encoding: "utf8" });
-  assert.equal(r.status, 0, `build failed:\n${r.stdout}${r.stderr}`);
-});
+let cli = "";
+before(() => { cli = ensureBuilt(); });
 
 interface Run { status: number | null; stdout: string; stderr: string }
 function run(args: string[], stdin: string | object | undefined, cwd: string): Run {

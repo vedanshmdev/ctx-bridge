@@ -15,7 +15,7 @@ const repo = () => { const d = makeRepo(); dirs.push(d); return d; };
 const cap = (cwd: string, extra: object = {}) => runCapture({ cwd, agent: "claude-code", trigger: "Stop", ...extra });
 
 describe("buildHandoffText", () => {
-  test("no state: empty output", () => assert.deepEqual(buildHandoffText(repo()), { text: "", freshness: null }));
+  test("no state: empty output", () => assert.deepEqual(buildHandoffText(repo()), { text: "", freshness: null, state: null }));
 
   test("source=clear: empty output even when state exists", async () => {
     const d = repo(); await cap(d);

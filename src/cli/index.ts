@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// ctx-bridge CLI. Commands: capture (incl. --from-hook), inject, status, inspect, clear, rescue.
-// (init, uninstall and mcp arrive in later phases.)
+// ctx-bridge CLI. Commands: capture (incl. --from-hook), inject, status, inspect, clear, rescue, mcp.
+// (init and uninstall arrive in Phase 8.)
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -14,6 +14,7 @@ import { clearState, ctxPaths, readState, regenerateHandoffIfStale } from "../co
 import { checkFreshness, inspectWorkspace, isInsidePath, resolveStoreRoot } from "../core/workspace.js";
 import { appendCaptureLog, HOOK_DEADLINE_MS, parseHookPayload, planHookCapture, withDeadline } from "../core/hook.js";
 import { buildHandoffText, formatAge } from "../core/inject.js";
+import { runMcpServer } from "../mcp/server.js";
 import { claudeProjectsDir, findSessionById, listClaudeSessions, summarizeSessions } from "../core/sessions.js";
 import type { TriggerEvent } from "../core/schema.js";
 
@@ -312,6 +313,9 @@ export async function runCli(argv: string[], io: Io = defaultIo()): Promise<numb
     .addOption(new Option("--format <format>", "output format").choices(["hook", "markdown"]).default("hook"))
     .addOption(new Option("--max-chars <n>", "character budget").argParser((v) => { const n = Number.parseInt(v, 10); if (!Number.isFinite(n) || n < 1) throw new Error("--max-chars must be a positive integer"); return n; }).default(1500))
     .action(run((o) => injectCmd(o as unknown as { format: "hook" | "markdown"; maxChars: number })));
+
+  program.command("mcp").description("Run the stdio MCP server (JSON-RPC on stdout; nothing else is ever written there)")
+    .action(run(() => async (_io, cwd) => { await runMcpServer({ defaultCwd: cwd }); return 0; }));
 
   program.command("status").description("Show freshness, age, branch and confidence")
     .option("--check", "exit 2 unless the state is fresh")

@@ -54,12 +54,15 @@ export interface HandoffTextOptions {
 }
 
 /** Warnings + Layer 1, total length <= maxChars. Empty string when there is nothing to inject. */
-export function buildHandoffText(cwd: string, opts: HandoffTextOptions = {}): { text: string; freshness: Freshness | null } {
+export function buildHandoffText(
+  cwd: string,
+  opts: HandoffTextOptions = {},
+): { text: string; freshness: Freshness | null; state: HandoffState | null } {
   const max = opts.maxChars ?? LAYER1_MAX_CHARS;
-  if (opts.source === "clear") return { text: "", freshness: null };
+  if (opts.source === "clear") return { text: "", freshness: null, state: null };
 
   const { state } = readState(resolveStoreRoot(cwd), { quarantine: false });
-  if (!state) return { text: "", freshness: null };
+  if (!state) return { text: "", freshness: null, state: null };
 
   const freshness = checkFreshness(cwd, state.workspace);
   const lines: string[] = [];
@@ -72,5 +75,5 @@ export function buildHandoffText(cwd: string, opts: HandoffTextOptions = {}): { 
 
   const body = renderLayer1(state, Math.max(0, max - used()));
   const text = redact([...lines, body].join("\n")).text;
-  return { text: text.length <= max ? text : text.slice(0, max), freshness };
+  return { text: text.length <= max ? text : text.slice(0, max), freshness, state };
 }
