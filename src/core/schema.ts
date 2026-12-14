@@ -20,6 +20,9 @@ export interface WorkspaceIdentity {
   branch: string | null; // null if detached or non-git
   baseCommitSha: string | null; // HEAD SHA; null if non-git or unborn branch
   workspaceFingerprint: string; // sha256 hex, see SPEC 5.2
+  // path -> "<status code>:<content hash>" for every dirty file (excludes .ctx/).
+  // Same data the fingerprint is built from; lets Freshness report WHICH paths drifted.
+  dirtyFileHashes: Record<string, string>;
   confidence: "verified" | "partial"; // partial iff !isGitRepo or git failed
 }
 

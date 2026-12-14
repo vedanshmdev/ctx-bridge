@@ -14,6 +14,7 @@ export function makeState(over: { seq?: number; goal?: string; files?: number } 
       branch: "main",
       baseCommitSha: "3b36db8aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       workspaceFingerprint: "f".repeat(64),
+      dirtyFileHashes: {},
       confidence: "verified",
     },
     capture: {
