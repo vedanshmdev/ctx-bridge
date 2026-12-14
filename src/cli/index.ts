@@ -17,7 +17,15 @@ import { runMcpServer } from "../mcp/server.js";
 import { claudeProjectsDir, findSessionById, listClaudeSessions, summarizeSessions } from "../core/sessions.js";
 import { COMPRESSED_ROLLOUT_ERROR, codexSessionsDir, findCodexSessionById, listCodexSessions } from "../core/codex.js";
 import type { TriggerEvent } from "../core/schema.js";
-import { claudeSettingsPath, installClaudeHooks, uninstallClaudeHooks } from "../config/claude.js";
+import {
+  claudeMcpPath,
+  claudeMcpUserCommand,
+  claudeSettingsPath,
+  installClaudeHooks,
+  installClaudeMcp,
+  uninstallClaudeHooks,
+  uninstallClaudeMcp,
+} from "../config/claude.js";
 import { codexConfigPath, installCodexConfig, uninstallCodexConfig } from "../config/codex.js";
 import { addGitExclude, removeGitExclude } from "../config/exclude.js";
 import type { ConfigResult } from "../config/result.js";
@@ -311,6 +319,19 @@ function initCmd(o: InitOpts): Handler {
       const r = installClaudeHooks(claudeSettingsPath(o.scope, cwd), cli, { dryRun: o.dryRun });
       r.target = `claude hooks (${o.scope})`;
       results.push(r);
+      if (o.scope === "project") {
+        const m = installClaudeMcp(claudeMcpPath(cwd), cli, { dryRun: o.dryRun });
+        m.target = "claude mcp (project)";
+        results.push(m);
+      } else {
+        // ~/.claude.json is rewritten constantly by Claude Code; registering there is left to its own CLI.
+        results.push({
+          target: "claude mcp (user)",
+          file: "~/.claude.json",
+          action: "skipped",
+          notes: ["not edited automatically; to register the MCP tools for every project, run:", claudeMcpUserCommand(cli)],
+        });
+      }
     }
     if (!explicit || o.codex) results.push(installCodexConfig(codexConfigPath(), cli, { dryRun: o.dryRun, force: Boolean(o.codex) }));
     results.push(addGitExclude(cwd, { dryRun: o.dryRun }));
@@ -325,12 +346,14 @@ function uninstallCmd(o: { purge?: boolean; yes?: boolean; dryRun?: boolean }): 
     const results: ConfigResult[] = [
       uninstallClaudeHooks(claudeSettingsPath("project", cwd), { dryRun }),
       uninstallClaudeHooks(claudeSettingsPath("user", cwd), { dryRun }),
+      uninstallClaudeMcp(claudeMcpPath(cwd), { dryRun }),
       uninstallCodexConfig(codexConfigPath(), { dryRun }),
       removeGitExclude(cwd, { dryRun }),
     ];
     // Distinguish the two Claude lines in the report.
     results[0]!.target = "claude hooks (project)";
     results[1]!.target = "claude hooks (user)";
+    results[2]!.target = "claude mcp (project)";
 
     if (o.purge) {
       const dir = ctxPaths(cwd).dir;

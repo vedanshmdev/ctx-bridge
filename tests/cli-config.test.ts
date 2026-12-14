@@ -64,15 +64,21 @@ describe("init", () => {
     assert.match(read(path.join(codexDir, "config.toml")), /\[mcp_servers\.ctx-bridge\]/);
     assert.match(read(gitExcludePath(d)!), /^\.ctx\/$/m);
     assert.match(r.out, /claude hooks \(project\)/);
+    assert.match(r.out, /claude mcp \(project\)/);
+    assert.deepEqual(JSON.parse(read(path.join(d, ".mcp.json"))).mcpServers["ctx-bridge"].args.at(-1), "mcp");
     assert.match(r.out, /codex mcp/);
     assert.match(r.out, /git exclude/);
   });
 
   test("--scope user writes to CLAUDE_CONFIG_DIR instead of the repo", async () => {
     const d = repo();
-    assert.equal((await cli(["--cwd", d, "init", "--scope", "user"])).code, 0);
+    const r = await cli(["--cwd", d, "init", "--scope", "user"]);
+    assert.equal(r.code, 0, r.err);
     assert.ok(fs.existsSync(path.join(claudeDir, "settings.json")));
     assert.ok(!fs.existsSync(path.join(d, ".claude")));
+    // ~/.claude.json is never edited: the user gets the exact command instead
+    assert.ok(!fs.existsSync(path.join(d, ".mcp.json")));
+    assert.match(r.out, /claude mcp add --scope user ctx-bridge -- node ".*dist\/cli\/index\.js" mcp/);
   });
 
   test("run from a subdirectory it still configures the repo root", async () => {
@@ -97,12 +103,14 @@ describe("init", () => {
     const d = repo();
     await cli(["--cwd", d, "init", "--claude"]);
     assert.ok(fs.existsSync(path.join(d, ".claude", "settings.json")));
+    assert.ok(fs.existsSync(path.join(d, ".mcp.json")));
     assert.ok(!fs.existsSync(path.join(codexDir, "config.toml")));
 
     const e = repo();
     await cli(["--cwd", e, "init", "--codex"]);
     assert.ok(fs.existsSync(path.join(codexDir, "config.toml")));
     assert.ok(!fs.existsSync(path.join(e, ".claude")));
+    assert.ok(!fs.existsSync(path.join(e, ".mcp.json")));
   });
 
   test("without --codex, a machine with no ~/.codex is skipped quietly; with --codex the folder is created", async () => {
@@ -130,7 +138,7 @@ describe("init", () => {
   test("--json prints the per-target results", async () => {
     const d = repo();
     const rows = JSON.parse((await cli(["--cwd", d, "--json", "init"])).out) as Array<{ target: string; action: string }>;
-    assert.deepEqual(rows.map((x) => x.target), ["claude hooks (project)", "codex mcp", "git exclude"]);
+    assert.deepEqual(rows.map((x) => x.target), ["claude hooks (project)", "claude mcp (project)", "codex mcp", "git exclude"]);
     assert.ok(rows.every((x) => x.action === "created" || x.action === "updated"));
   });
 
@@ -162,6 +170,7 @@ describe("uninstall", () => {
     const r = await cli(["--cwd", d, "uninstall"]);
     assert.equal(r.code, 0, r.err);
     assert.ok(!fs.existsSync(path.join(d, ".claude", "settings.json")));
+    assert.ok(!fs.existsSync(path.join(d, ".mcp.json")));
     assert.ok(!fs.existsSync(path.join(claudeDir, "settings.json")));
     assert.ok(!fs.existsSync(path.join(codexDir, "config.toml")));
     assert.ok(!/ctx-bridge/.test(read(gitExcludePath(d)!)));
@@ -219,11 +228,14 @@ describe("uninstall", () => {
     fs.mkdirSync(path.dirname(settingsFile));
     fs.writeFileSync(settingsFile, JSON.stringify({ model: "opus", hooks: { Stop: [{ hooks: [{ type: "command", command: "mine.sh" }] }] } }, null, 2) + "\n");
     fs.writeFileSync(path.join(codexDir, "config.toml"), 'model = "gpt-5"\n[mcp_servers.other]\ncommand = "x"\n');
+    const mcpFile = path.join(d, ".mcp.json");
+    fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { github: { type: "http", url: "https://example.test/mcp" } } }, null, 2) + "\n");
     const exclude = gitExcludePath(d)!;
-    const before = [settingsFile, path.join(codexDir, "config.toml"), exclude].map(read);
+    const tracked = [settingsFile, mcpFile, path.join(codexDir, "config.toml"), exclude];
+    const before = tracked.map(read);
     await cli(["--cwd", d, "init"]);
     await cli(["--cwd", d, "uninstall"]);
-    assert.deepEqual([settingsFile, path.join(codexDir, "config.toml"), exclude].map(read), before);
+    assert.deepEqual(tracked.map(read), before);
   });
 });
 

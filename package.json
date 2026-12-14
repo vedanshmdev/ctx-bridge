@@ -1,19 +1,47 @@
 {
   "name": "ctx-bridge",
   "version": "1.0.0",
-  "description": "",
+  "description": "Zero-cloud handoff snapshots for switching between Claude Code and Codex CLI: deterministic git, test and transcript evidence, served over hooks and a stdio MCP server.",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "mcp",
+    "model-context-protocol",
+    "handoff",
+    "context",
+    "session",
+    "cli",
+    "git",
+    "ai-agents"
+  ],
+  "homepage": "https://github.com/vedanshmdev/ctx-bridge#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vedanshmdev/ctx-bridge.git"
+  },
+  "bugs": {
+    "url": "https://github.com/vedanshmdev/ctx-bridge/issues"
+  },
+  "license": "ISC",
+  "author": "",
   "type": "module",
   "bin": {
     "ctx-bridge": "./dist/cli/index.js"
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "build": "tsc",
-    "test": "node scripts/run-tests.mjs",
-    "typecheck": "tsc --noEmit"
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "prepare": "npm run clean && npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/run-tests.mjs"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "commander": "^14.0.3"

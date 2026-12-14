@@ -203,3 +203,113 @@ export function uninstallClaudeHooks(file: string, opts: WriteOptions = {}): Con
   if (!opts.dryRun) writeTextAtomic(file, serialize(data, loaded.style));
   return result(label, file, "updated", ...notes);
 }
+
+// ---- Claude Code MCP registration (.mcp.json) -----------------------------
+// Hooks save and inject the handoff automatically; the MCP server is what lets the agent itself call
+// get_handoff / get_handoff_details / checkpoint_state / clear_handoff.
+// Project scope: a `ctx-bridge` entry under `mcpServers` in `<repo>/.mcp.json` (stdio is the default
+// transport, so no `type` is needed). Claude Code asks the user to approve a project server on first use.
+// User scope lives in ~/.claude.json, which Claude Code rewrites constantly; we never edit it and print
+// the equivalent `claude mcp add` command instead.
+
+export const MCP_SERVER_NAME = "ctx-bridge";
+
+export function claudeMcpPath(repoRoot: string): string {
+  return path.join(repoRoot, ".mcp.json");
+}
+
+/** The command a user runs to register the server at user scope (we do not edit ~/.claude.json ourselves). */
+export function claudeMcpUserCommand(cliPath: string): string {
+  return `claude mcp add --scope user ${MCP_SERVER_NAME} -- node "${cliPath.replace(/\\/g, "/")}" mcp`;
+}
+
+const OUR_ARGS_PATH = /[\\/]dist[\\/]cli[\\/]index\.js$/;
+
+/** `node <...>/dist/cli/index.js mcp` or a bare `ctx-bridge mcp`: entries this tool writes. Anything else is the user's. */
+function isOurMcpEntry(v: unknown): boolean {
+  if (!isObj(v) || !Array.isArray(v.args)) return false;
+  const [first, second] = v.args as unknown[];
+  if (v.command === "node") return typeof first === "string" && OUR_ARGS_PATH.test(first) && second === "mcp";
+  return v.command === "ctx-bridge" && first === "mcp";
+}
+
+function mcpServersOf(data: Json, file: string): Json {
+  if (data.mcpServers === undefined) return {};
+  if (!isObj(data.mcpServers)) throw new SettingsError(`${file}: "mcpServers" is not an object; left untouched`);
+  return data.mcpServers;
+}
+
+/** Add (or refresh) our `mcpServers.ctx-bridge` entry. Other servers, other keys and extra fields on our entry are preserved. */
+export function installClaudeMcp(file: string, cliPath: string, opts: WriteOptions = {}): ConfigResult {
+  const label = "claude mcp";
+  let loaded: Loaded;
+  try {
+    loaded = load(file);
+  } catch (e) {
+    if (e instanceof SettingsError) return result(label, file, "error", e.message);
+    throw e;
+  }
+  const { data } = loaded;
+  let servers: Json;
+  try {
+    servers = mcpServersOf(data, file);
+  } catch (e) {
+    if (e instanceof SettingsError) return result(label, file, "error", e.message);
+    throw e;
+  }
+
+  const command = "node";
+  const args = [cliPath.replace(/\\/g, "/"), "mcp"];
+  const notes: string[] = [];
+  const existing = servers[MCP_SERVER_NAME];
+  if (existing !== undefined && !isOurMcpEntry(existing)) {
+    return result(label, file, "skipped", `an unmanaged "${MCP_SERVER_NAME}" server already exists; left alone`);
+  }
+  if (isObj(existing)) {
+    const same = existing.command === command && JSON.stringify(existing.args) === JSON.stringify(args);
+    if (same) return result(label, file, "unchanged");
+    existing.command = command;
+    existing.args = args;
+    notes.push("command path refreshed");
+  } else {
+    servers[MCP_SERVER_NAME] = { command, args };
+  }
+  data.mcpServers = servers;
+
+  backupIfNeeded(file, loaded, notes, opts);
+  if (!opts.dryRun) writeTextAtomic(file, serialize(data, loaded.style));
+  return result(label, file, loaded.existed ? "updated" : "created", ...notes);
+}
+
+/** Remove only our entry; prune `mcpServers` and delete the file only if that leaves them empty. */
+export function uninstallClaudeMcp(file: string, opts: WriteOptions = {}): ConfigResult {
+  const label = "claude mcp";
+  let loaded: Loaded;
+  try {
+    loaded = load(file);
+  } catch (e) {
+    if (e instanceof SettingsError) return result(label, file, "error", e.message);
+    throw e;
+  }
+  if (!loaded.existed) return result(label, file, "unchanged", "file does not exist");
+  const { data } = loaded;
+  if (!isObj(data.mcpServers)) return result(label, file, "unchanged", "no ctx-bridge server");
+
+  const servers = data.mcpServers;
+  const existing = servers[MCP_SERVER_NAME];
+  if (existing === undefined) return result(label, file, "unchanged", "no ctx-bridge server");
+  if (!isOurMcpEntry(existing)) return result(label, file, "unchanged", `unmanaged "${MCP_SERVER_NAME}" server left alone`);
+
+  delete servers[MCP_SERVER_NAME];
+  if (Object.keys(servers).length === 0) delete data.mcpServers;
+
+  if (Object.keys(data).length === 0) {
+    // The file only existed to hold our server.
+    if (!opts.dryRun) fs.unlinkSync(file);
+    return result(label, file, "removed", "file was empty after removal and has been deleted");
+  }
+  const notes: string[] = [];
+  backupIfNeeded(file, loaded, notes, opts);
+  if (!opts.dryRun) writeTextAtomic(file, serialize(data, loaded.style));
+  return result(label, file, "updated", ...notes);
+}

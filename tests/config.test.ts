@@ -6,11 +6,15 @@ import { spawnSync } from "node:child_process";
 import { applyBlock, FENCE_END, FENCE_START, hasBlock, readBlockBody, removeBlock } from "../src/config/fence.js";
 import {
   CAPTURE_EVENTS,
+  claudeMcpPath,
+  claudeMcpUserCommand,
   claudeSettingsPath,
   hookCommand,
   installClaudeHooks,
+  installClaudeMcp,
   isCtxBridgeCommand,
   uninstallClaudeHooks,
+  uninstallClaudeMcp,
 } from "../src/config/claude.js";
 import { codexBlockBody, codexConfigPath, installCodexConfig, uninstallCodexConfig } from "../src/config/codex.js";
 import { addGitExclude, gitExcludePath, removeGitExclude } from "../src/config/exclude.js";
@@ -299,6 +303,106 @@ describe("uninstallClaudeHooks", () => {
     installClaudeHooks(f, CLI);
     const before = read(f);
     assert.equal(uninstallClaudeHooks(f, { dryRun: true }).action, "removed");
+    assert.equal(read(f), before);
+  });
+});
+
+// ---- claude .mcp.json -----------------------------------------------------
+
+describe("claude .mcp.json registration", () => {
+  const mcp = (f: string) => JSON.parse(read(f)) as { mcpServers: Record<string, any> } & Record<string, unknown>;
+  const OURS = { command: "node", args: ["C:/tools/ctx-bridge/dist/cli/index.js", "mcp"] };
+
+  test("claudeMcpPath is <repo>/.mcp.json; the user-scope command is printed, not executed", () => {
+    assert.equal(claudeMcpPath("/r"), path.join("/r", ".mcp.json"));
+    assert.equal(claudeMcpUserCommand(CLI), 'claude mcp add --scope user ctx-bridge -- node "C:/tools/ctx-bridge/dist/cli/index.js" mcp');
+  });
+
+  test("creates .mcp.json with a stdio entry (no type needed) and forward-slash paths", () => {
+    const f = path.join(tmp(), ".mcp.json");
+    const r = installClaudeMcp(f, CLI);
+    assert.equal(r.action, "created");
+    assert.deepEqual(mcp(f), { mcpServers: { "ctx-bridge": OURS } });
+    assert.ok(read(f).endsWith("\n"));
+  });
+
+  test("is idempotent; a changed CLI path refreshes the entry in place", () => {
+    const f = path.join(tmp(), ".mcp.json");
+    installClaudeMcp(f, CLI);
+    const once = read(f);
+    assert.equal(installClaudeMcp(f, CLI).action, "unchanged");
+    assert.equal(read(f), once);
+    const r = installClaudeMcp(f, CLI2);
+    assert.equal(r.action, "updated");
+    assert.ok(r.notes.some((n) => /path refreshed/.test(n)));
+    assert.deepEqual(mcp(f).mcpServers["ctx-bridge"].args, ["D:/elsewhere/ctx-bridge/dist/cli/index.js", "mcp"]);
+  });
+
+  test("preserves other servers, other keys and extra fields on our own entry", () => {
+    const f = path.join(tmp(), ".mcp.json");
+    fs.writeFileSync(f, canonical({
+      mcpServers: { github: { type: "http", url: "https://example.test/mcp" }, "ctx-bridge": { command: "ctx-bridge", args: ["mcp"], env: { DEBUG: "1" } } },
+      note: "keep me",
+    }));
+    assert.equal(installClaudeMcp(f, CLI).action, "updated"); // the bare form is ours: upgraded to the node form
+    const s = mcp(f);
+    assert.deepEqual(Object.keys(s), ["mcpServers", "note"]);
+    assert.deepEqual(s.mcpServers.github, { type: "http", url: "https://example.test/mcp" });
+    assert.deepEqual(s.mcpServers["ctx-bridge"], { ...OURS, env: { DEBUG: "1" } });
+  });
+
+  test("an unmanaged server that happens to be named ctx-bridge is never touched", () => {
+    const f = path.join(tmp(), ".mcp.json");
+    const original = canonical({ mcpServers: { "ctx-bridge": { command: "python", args: ["my_server.py"] } } });
+    fs.writeFileSync(f, original);
+    assert.equal(installClaudeMcp(f, CLI).action, "skipped");
+    assert.equal(read(f), original);
+    assert.equal(uninstallClaudeMcp(f).action, "unchanged");
+    assert.equal(read(f), original);
+  });
+
+  test("invalid JSON, a non-object root, or a malformed mcpServers abort and leave the file untouched", () => {
+    const d = tmp();
+    for (const text of ["{ nope", "[]", '{"mcpServers": []}']) {
+      const f = path.join(d, "m.json");
+      fs.writeFileSync(f, text);
+      assert.equal(installClaudeMcp(f, CLI).action, "error", text);
+      assert.equal(read(f), text);
+    }
+    const bad = path.join(d, "bad.json");
+    fs.writeFileSync(bad, "{ nope");
+    assert.equal(uninstallClaudeMcp(bad).action, "error");
+    assert.equal(read(bad), "{ nope");
+  });
+
+  test("uninstall restores a canonical file with other servers byte for byte", () => {
+    const f = path.join(tmp(), ".mcp.json");
+    const original = canonical({ mcpServers: { github: { type: "http", url: "https://example.test/mcp" } } });
+    fs.writeFileSync(f, original);
+    installClaudeMcp(f, CLI);
+    assert.notEqual(read(f), original);
+    assert.equal(uninstallClaudeMcp(f).action, "updated");
+    assert.equal(read(f), original);
+  });
+
+  test("a file that only held our server is deleted; a missing file or absent entry is a no-op", () => {
+    const d = tmp();
+    const f = path.join(d, ".mcp.json");
+    installClaudeMcp(f, CLI);
+    assert.equal(uninstallClaudeMcp(f).action, "removed");
+    assert.ok(!fs.existsSync(f));
+    assert.equal(uninstallClaudeMcp(f).action, "unchanged");
+    fs.writeFileSync(f, canonical({ mcpServers: { other: { command: "x" } } }));
+    assert.equal(uninstallClaudeMcp(f).action, "unchanged");
+  });
+
+  test("--dry-run writes and deletes nothing", () => {
+    const f = path.join(tmp(), ".mcp.json");
+    assert.equal(installClaudeMcp(f, CLI, { dryRun: true }).action, "created");
+    assert.ok(!fs.existsSync(f));
+    installClaudeMcp(f, CLI);
+    const before = read(f);
+    assert.equal(uninstallClaudeMcp(f, { dryRun: true }).action, "removed");
     assert.equal(read(f), before);
   });
 });

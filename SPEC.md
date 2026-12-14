@@ -6,9 +6,9 @@ This document is the implementation contract. `CLAUDE.md` holds the hard constra
 
 ## 0. Toolchain
 
-- Node 22, ESM (`"type": "module"`), TypeScript `^5.7.0`, `@types/node` `^22.0.0`.
+- Node 20.19 or newer (developed and tested on Node 20.19.6), ESM (`"type": "module"`), TypeScript `^5.7.0`, `@types/node` `^22.0.0` (type definitions only).
 - `dependencies`: only `commander` and `@modelcontextprotocol/sdk`. Dev dependencies (e.g. `tsx` for running tests) are allowed.
-- Phase 1 also: add `tsconfig.json` (strict), add `tsx` to `devDependencies`, remove the stale `main` field, add a shebang to `src/cli/index.ts`, and make the test glob shell-portable (`node --import tsx --test "tests/**/*.test.ts"`).
+- Phase 1 also: add `tsconfig.json` (strict), add `tsx` to `devDependencies`, remove the stale `main` field, add a shebang to `src/cli/index.ts`, and make the test run shell-portable. Node 20 does not expand globs in `--test`, so `scripts/run-tests.mjs` builds the project, collects `tests/**/*.test.ts` itself and runs them with `node --import tsx --test` (a plain glob works on Node 21+).
 
 ## 1. Schema (`src/core/schema.ts`)
 

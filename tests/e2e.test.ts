@@ -21,8 +21,8 @@ const dirs: string[] = [];
 afterEach(() => { while (dirs.length) rm(dirs.pop()!); });
 
 const read = (f: string) => fs.readFileSync(f, "utf8");
-/** Changed files that are the session's own work. Project-scope config (.claude/settings.json) legitimately shows up in git status too. */
-const work = (s: { summary: { modifiedFiles: Array<{ path: string }> } }) => s.summary.modifiedFiles.map((f) => f.path).filter((p) => !p.startsWith(".claude/")).sort();
+/** Changed files that are the session's own work. Project-scope config (.claude/settings.json, .mcp.json) legitimately shows up in git status too. */
+const work = (s: { summary: { modifiedFiles: Array<{ path: string }> } }) => s.summary.modifiedFiles.map((f) => f.path).filter((p) => !p.startsWith(".claude/") && p !== ".mcp.json").sort();
 const baseEnv = (extra: Record<string, string>): Record<string, string> => ({
   ...(Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === "string"))),
   ...extra,
@@ -47,6 +47,9 @@ test("SPEC §9: init -> Claude hook capture -> Codex handoff -> drift -> Codex r
     permissions: { allow: ["Bash(npm test)"] },
   }, null, 2) + "\n");
   fs.writeFileSync(tomlFile, 'model = "gpt-5"\n\n[mcp_servers.other]\ncommand = "other-server"\nargs = ["--flag"]\n');
+  const mcpFile = path.join(repo, ".mcp.json");
+  write(repo, ".mcp.json", JSON.stringify({ mcpServers: { github: { type: "http", url: "https://example.test/mcp" } } }, null, 2) + "\n");
+  const preMcp = read(mcpFile);
   const preSettings = read(settingsFile);
   const preToml = read(tomlFile);
   const preExclude = read(excludeFile);
@@ -59,11 +62,13 @@ test("SPEC §9: init -> Claude hook capture -> Codex handoff -> drift -> Codex r
   // ---- init, twice ---------------------------------------------------------
   const init1 = run(["init"]);
   assert.equal(init1.code, 0, init1.err);
-  const afterInit = [settingsFile, tomlFile, excludeFile].map(read);
-  assert.notDeepEqual(afterInit, [preSettings, preToml, preExclude]);
+  const afterInit = [settingsFile, mcpFile, tomlFile, excludeFile].map(read);
+  assert.notDeepEqual(afterInit, [preSettings, preMcp, preToml, preExclude]);
   const init2 = run(["init"]);
   assert.equal(init2.code, 0, init2.err);
-  assert.deepEqual([settingsFile, tomlFile, excludeFile].map(read), afterInit, "second init must change nothing");
+  assert.deepEqual([settingsFile, mcpFile, tomlFile, excludeFile].map(read), afterInit, "second init must change nothing");
+  const registered = JSON.parse(read(mcpFile)).mcpServers;
+  assert.deepEqual(Object.keys(registered), ["github", "ctx-bridge"], "Claude Code gets the MCP tools too, next to the user's own server");
 
   const settings = JSON.parse(read(settingsFile));
   assert.equal(settings.model, "opus");
@@ -167,6 +172,7 @@ test("SPEC §9: init -> Claude hook capture -> Codex handoff -> drift -> Codex r
   const un1 = run(["uninstall"]);
   assert.equal(un1.code, 0, un1.err);
   assert.equal(read(settingsFile), preSettings, "settings.json byte-identical");
+  assert.equal(read(mcpFile), preMcp, ".mcp.json byte-identical");
   assert.equal(read(tomlFile), preToml, "config.toml byte-identical");
   assert.equal(read(excludeFile), preExclude, "info/exclude byte-identical");
   assert.ok(fs.existsSync(ctxPaths(repo).state), "uninstall keeps the saved handoff unless --purge");
