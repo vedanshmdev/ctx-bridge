@@ -4,6 +4,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { spawn } from "node:child_process";
+import fsDefault from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import {
   atomicWriteFile,
   clearState,
@@ -18,10 +20,11 @@ import {
 } from "../src/core/store.js";
 import { parseFooterHash } from "../src/core/render.js";
 import { makeState } from "./helpers/fixtures.js";
+import { rm } from "./helpers/repo.js";
 
 let dir: string;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "ctxb-")); });
-afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => { rm(dir); });
 
 function codeErr(code: string): Error {
   return Object.assign(new Error(code), { code });
@@ -158,6 +161,57 @@ describe("lock", () => {
     fs.writeFileSync(p.lock, JSON.stringify({ pid: 1, ts: Date.now() }));
     assert.throws(() => withLock(dir, () => 1, { lockTimeoutMs: 100 }), /timed out/);
     assert.ok(fs.existsSync(p.lock)); // not ours, not removed
+  });
+
+  test("transient EPERM/EACCES/EBUSY on create (win32 delete-pending) is retried, not thrown", () => {
+    const real = fsDefault.openSync;
+    let failures = 0;
+    for (const code of ["EPERM", "EACCES", "EBUSY"]) {
+      let left = 3;
+      fsDefault.openSync = ((p: fs.PathLike, ...rest: unknown[]) => {
+        if (String(p).endsWith(".lock") && left-- > 0) { failures++; throw codeErr(code); }
+        return (real as (...a: unknown[]) => number)(p, ...rest);
+      }) as typeof fs.openSync;
+      syncBuiltinESMExports();
+      try {
+        assert.equal(withLock(dir, () => code, { lockTimeoutMs: 2000 }), code);
+      } finally {
+        fsDefault.openSync = real;
+        syncBuiltinESMExports();
+      }
+    }
+    assert.equal(failures, 9);
+    assert.ok(!fs.existsSync(ctxPaths(dir).lock));
+  });
+
+  test("a persistent EPERM times out with the error code in the message", () => {
+    const real = fsDefault.openSync;
+    fsDefault.openSync = ((p: fs.PathLike, ...rest: unknown[]) => {
+      if (String(p).endsWith(".lock")) throw codeErr("EPERM");
+      return (real as (...a: unknown[]) => number)(p, ...rest);
+    }) as typeof fs.openSync;
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => withLock(dir, () => 1, { lockTimeoutMs: 100 }), /timed out waiting for .*\(EPERM\)/);
+    } finally {
+      fsDefault.openSync = real;
+      syncBuiltinESMExports();
+    }
+  });
+
+  test("a non-retryable error (ENOENT) is thrown immediately", () => {
+    const real = fsDefault.openSync;
+    fsDefault.openSync = ((p: fs.PathLike, ...rest: unknown[]) => {
+      if (String(p).endsWith(".lock")) throw codeErr("ENOENT");
+      return (real as (...a: unknown[]) => number)(p, ...rest);
+    }) as typeof fs.openSync;
+    syncBuiltinESMExports();
+    try {
+      assert.throws(() => withLock(dir, () => 1, { lockTimeoutMs: 5000 }), /ENOENT/);
+    } finally {
+      fsDefault.openSync = real;
+      syncBuiltinESMExports();
+    }
   });
 
   test("a stale lock (> 10 s) is broken", () => {

@@ -16,6 +16,7 @@ async function cli(args: string[], o: { tty?: boolean; confirm?: boolean } = {})
     err: (t) => { c.err += t; },
     isTTY: o.tty ?? false,
     confirm: async () => o.confirm ?? false,
+    readStdin: async () => "",
   };
   return { code: await runCli(args, io), ...c };
 }
@@ -85,6 +86,19 @@ describe("capture", () => {
     const r = await cli(["capture", "--cwd", d, "--json"]);
     assert.equal(r.code, 0, r.err);
     assert.equal(JSON.parse(r.out).captureSeq, 1);
+  });
+
+  test("invoked from a subdirectory: state lives at the repo root, never in the subdirectory", async () => {
+    const d = repo();
+    write(d, "sub/x.txt", "x");
+    const sub = path.join(d, "sub");
+    assert.equal((await cli(["--cwd", sub, "capture"])).code, 0);
+    assert.ok(fs.existsSync(ctxPaths(d).state));
+    assert.ok(!fs.existsSync(path.join(sub, ".ctx")));
+    assert.match((await cli(["--cwd", sub, "status"])).out, /freshness:/);
+    assert.match((await cli(["--cwd", sub, "inspect"])).out, /^# Handoff/);
+    assert.equal((await cli(["--cwd", sub, "clear", "--yes"])).code, 0);
+    assert.ok(!fs.existsSync(ctxPaths(d).state));
   });
 
   test("--quiet suppresses output; second capture bumps seq", async () => {

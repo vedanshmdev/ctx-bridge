@@ -111,18 +111,23 @@ export function withLock<T>(cwd: string, fn: () => T, opts: StoreOptions = {}): 
   const started = Date.now();
   let fd: number;
   for (;;) {
+    let busy: string;
     try {
       fd = fs.openSync(lock, "wx");
       break;
     } catch (e) {
-      if (errCode(e) !== "EEXIST") throw e;
-      if (lockAgeMs(lock) > stale) {
+      const code = errCode(e);
+      // win32: while another process's unlink is still pending (or its handle open), creating the
+      // lock fails with EPERM/EACCES/EBUSY instead of EEXIST. That is "busy", not a real error.
+      if (code !== "EEXIST" && !(code && RETRYABLE.has(code))) throw e;
+      busy = code;
+      if (code === "EEXIST" && lockAgeMs(lock) > stale) {
         breakStaleLock(lock);
         continue;
       }
-      if (Date.now() - started > timeout) throw new Error(`timed out waiting for ${lock}`);
-      sleepSync(10 + Math.floor(Math.random() * 20));
     }
+    if (Date.now() - started > timeout) throw new Error(`timed out waiting for ${lock} (${busy})`);
+    sleepSync(10 + Math.floor(Math.random() * 20));
   }
 
   try {
@@ -150,8 +155,8 @@ export interface ReadResult {
   corruptPath: string | null; // set when an unreadable state.json was moved aside
 }
 
-/** Read state.json. Corrupt files are renamed to state.json.corrupt-<ts>; never throws on bad data. */
-export function readState(cwd: string): ReadResult {
+/** Read state.json. Unless `quarantine: false`, corrupt files are renamed to state.json.corrupt-<ts>; never throws on bad data. */
+export function readState(cwd: string, opts: { quarantine?: boolean } = {}): ReadResult {
   const { state: file } = ctxPaths(cwd);
   let raw: string;
   try {
@@ -164,6 +169,8 @@ export function readState(cwd: string): ReadResult {
     const parsed: unknown = JSON.parse(raw);
     if (isHandoffState(parsed)) return { state: parsed, corruptPath: null };
   } catch { /* corrupt, handled below */ }
+
+  if (opts.quarantine === false) return { state: null, corruptPath: null }; // read-only caller: leave it alone
 
   const corrupt = `${file}.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}`;
   try {

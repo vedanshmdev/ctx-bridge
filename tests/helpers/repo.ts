@@ -42,5 +42,6 @@ export function makeRepo(opts: { commit?: boolean } = {}): string {
 }
 
 export function rm(dir: string): void {
-  fs.rmSync(dir, { recursive: true, force: true });
+  // Windows: an indexer/antivirus can briefly hold a handle (ENOTEMPTY/EBUSY/EPERM), so retry.
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

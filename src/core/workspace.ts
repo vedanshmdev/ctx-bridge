@@ -194,3 +194,11 @@ export function checkFreshness(cwd: string, saved: WorkspaceIdentity): Freshness
   const current = inspectWorkspace(cwd, { transcriptPaths: Object.keys(saved.dirtyFileHashes) }).identity;
   return computeFreshness(saved, current);
 }
+
+/**
+ * Directory that owns `.ctx/`: the git worktree root when `cwd` is inside a repo (so a hook fired from a
+ * subdirectory still reads and writes the one state file), otherwise `cwd` itself.
+ */
+export function resolveStoreRoot(cwd: string): string {
+  return getRepoRoot(cwd) ?? cwd;
+}

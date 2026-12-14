@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// ctx-bridge CLI. Phase 5 commands: capture, status, inspect, clear, rescue.
-// (init, uninstall, inject, mcp and --from-hook arrive in later phases.)
+// ctx-bridge CLI. Commands: capture (incl. --from-hook), inject, status, inspect, clear, rescue.
+// (init, uninstall and mcp arrive in later phases.)
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -11,7 +11,9 @@ import type { Freshness, HandoffState } from "../core/schema.js";
 import { TRIGGER_EVENTS, runCapture } from "../core/compile.js";
 import { renderLayer1 } from "../core/render.js";
 import { clearState, ctxPaths, readState, regenerateHandoffIfStale } from "../core/store.js";
-import { checkFreshness, inspectWorkspace, isInsidePath } from "../core/workspace.js";
+import { checkFreshness, inspectWorkspace, isInsidePath, resolveStoreRoot } from "../core/workspace.js";
+import { appendCaptureLog, HOOK_DEADLINE_MS, parseHookPayload, planHookCapture, withDeadline } from "../core/hook.js";
+import { buildHandoffText, formatAge } from "../core/inject.js";
 import { claudeProjectsDir, findSessionById, listClaudeSessions, summarizeSessions } from "../core/sessions.js";
 import type { TriggerEvent } from "../core/schema.js";
 
@@ -20,6 +22,8 @@ export interface Io {
   err(text: string): void;
   isTTY: boolean;
   confirm(question: string): Promise<boolean>;
+  /** Whole stdin as text; "" when stdin is a terminal or nothing arrives within timeoutMs. */
+  readStdin(timeoutMs: number): Promise<string>;
 }
 
 export function defaultIo(): Io {
@@ -31,6 +35,16 @@ export function defaultIo(): Io {
       new Promise((resolve) => {
         const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
         rl.question(q, (a) => { rl.close(); resolve(/^y(es)?$/i.test(a.trim())); });
+      }),
+    readStdin: (timeoutMs) =>
+      new Promise((resolve) => {
+        if (process.stdin.isTTY) return resolve("");
+        const chunks: Buffer[] = [];
+        const done = () => { clearTimeout(timer); process.stdin.removeAllListeners(); process.stdin.pause(); resolve(Buffer.concat(chunks).toString("utf8")); };
+        const timer = setTimeout(done, timeoutMs);
+        process.stdin.on("data", (c: Buffer) => chunks.push(c));
+        process.stdin.on("end", done);
+        process.stdin.on("error", done);
       }),
   };
 }
@@ -48,13 +62,7 @@ export function describeFreshness(f: Freshness): string {
   }
 }
 
-export function formatAge(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
-}
+export { formatAge };
 
 const where = (s: HandoffState): string =>
   s.workspace.isGitRepo ? `${s.workspace.branch ?? "detached"}@${(s.workspace.baseCommitSha ?? "unborn").slice(0, 7)}` : "no git";
@@ -79,7 +87,42 @@ function renderLayer2(state: HandoffState, file?: string): string {
 
 type Handler = (io: Io, cwd: string, g: Globals) => Promise<number>;
 
-function captureCmd(o: { event?: string; agent: "claude-code" | "codex"; transcript?: string; sessionId?: string; lastMessage?: string }): Handler {
+interface CaptureOpts { event?: string; agent: "claude-code" | "codex"; transcript?: string; sessionId?: string; lastMessage?: string; fromHook?: boolean }
+
+/** Hook mode: silent, never throws, always exit 0. Problems go to .ctx/capture.log. */
+function hookCaptureCmd(o: CaptureOpts): Handler {
+  return async (io, cwd) => {
+    let logCwd = cwd;
+    try {
+      const payload = parseHookPayload(await io.readStdin(2000));
+      const plan = planHookCapture(payload, { event: o.event, agent: o.agent, cwd, transcript: o.transcript, sessionId: o.sessionId, lastMessage: o.lastMessage });
+      logCwd = plan.kind === "capture" ? plan.input.cwd : plan.cwd;
+      if (plan.kind === "capture") {
+        const r = await withDeadline(runCapture(plan.input), HOOK_DEADLINE_MS);
+        if (r.timedOut) appendCaptureLog(logCwd, `error: capture exceeded ${HOOK_DEADLINE_MS} ms`);
+        else if (r.error) appendCaptureLog(logCwd, `error: ${r.error instanceof Error ? r.error.message : String(r.error)}`);
+      }
+      for (const w of plan.warnings) appendCaptureLog(logCwd, `warning: ${w}`);
+      if (!payload && !o.event) appendCaptureLog(logCwd, "warning: stdin was empty or not a JSON object");
+    } catch (e) {
+      appendCaptureLog(logCwd, `error: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return 0;
+  };
+}
+
+function injectCmd(o: { format: "hook" | "markdown"; maxChars: number }): Handler {
+  return async (io, cwd) => {
+    // SessionStart hands us {source, cwd, ...} on stdin; a terminal run has none.
+    const payload = parseHookPayload(await io.readStdin(500));
+    const { text } = buildHandoffText(payload?.cwd ?? cwd, { format: o.format, maxChars: o.maxChars, source: payload?.source });
+    if (text) io.out(text + "\n");
+    return 0;
+  };
+}
+
+function captureCmd(o: CaptureOpts): Handler {
+  if (o.fromHook) return hookCaptureCmd(o);
   return async (io, cwd, g) => {
     const trigger = (o.event ?? "manual") as TriggerEvent;
     if (!TRIGGER_EVENTS.includes(trigger)) {
@@ -229,10 +272,15 @@ function rescueCmd(o: RescueOpts): Handler {
 // ---- program ------------------------------------------------------------
 
 export async function runCli(argv: string[], io: Io = defaultIo()): Promise<number> {
+  // A hook must never block the agent: in hook mode nothing is printed and the exit code is always 0.
+  const hookMode = argv.includes("--from-hook");
+  if (hookMode) io = { ...io, out: () => undefined, err: () => undefined };
+
   let code = 0;
   const run = (build: (opts: Record<string, unknown>) => Handler) => async (opts: Record<string, unknown>, cmd: Command) => {
     const g = cmd.optsWithGlobals() as Globals;
-    const cwd = path.resolve(g.cwd ?? process.cwd());
+    // State lives at the repo root even when invoked from a subdirectory.
+    const cwd = resolveStoreRoot(path.resolve(g.cwd ?? process.cwd()));
     try {
       code = await build(opts)(io, cwd, g);
     } catch (e) {
@@ -257,7 +305,13 @@ export async function runCli(argv: string[], io: Io = defaultIo()): Promise<numb
     .option("--transcript <path>", "session transcript (.jsonl)")
     .option("--session-id <id>", "source session id")
     .option("--last-message <text>", "last assistant message")
-    .action(run((o) => captureCmd(o as Parameters<typeof captureCmd>[0])));
+    .option("--from-hook", "read the hook payload from stdin; silent, never fails")
+    .action(run((o) => captureCmd(o as unknown as CaptureOpts)));
+
+  program.command("inject").description("Print the handoff for SessionStart (reads nothing from disk but .ctx/state.json)")
+    .addOption(new Option("--format <format>", "output format").choices(["hook", "markdown"]).default("hook"))
+    .addOption(new Option("--max-chars <n>", "character budget").argParser((v) => { const n = Number.parseInt(v, 10); if (!Number.isFinite(n) || n < 1) throw new Error("--max-chars must be a positive integer"); return n; }).default(1500))
+    .action(run((o) => injectCmd(o as unknown as { format: "hook" | "markdown"; maxChars: number })));
 
   program.command("status").description("Show freshness, age, branch and confidence")
     .option("--check", "exit 2 unless the state is fresh")
@@ -284,8 +338,9 @@ export async function runCli(argv: string[], io: Io = defaultIo()): Promise<numb
 
   try {
     await program.parseAsync(argv, { from: "user" });
-    return code;
+    return hookMode ? 0 : code;
   } catch (e) {
+    if (hookMode) return 0;
     if (e instanceof CommanderError) return e.exitCode === 0 ? 0 : 1; // usage errors were already printed
     io.err(`ctx-bridge: ${e instanceof Error ? e.message : String(e)}\n`);
     return 1;

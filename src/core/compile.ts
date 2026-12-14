@@ -18,7 +18,7 @@ import { SCHEMA_VERSION } from "./schema.js";
 import { getDiffSnippets } from "./git.js";
 import { redactAndTruncate } from "./redactor.js";
 import { parseTranscript, type ParsedTranscript } from "./transcript.js";
-import { inspectWorkspace } from "./workspace.js";
+import { inspectWorkspace, resolveStoreRoot } from "./workspace.js";
 import { updateState, type StoreOptions } from "./store.js";
 
 export const TRIGGER_EVENTS: readonly TriggerEvent[] = [
@@ -37,6 +37,10 @@ export interface CaptureInput {
   /** Hook `last_assistant_message`: preferred over the transcript, which may not be flushed yet. */
   lastMessage?: string | null;
   statusHint?: HandoffStatus;
+  /** StopFailure: the API error reported by the hook. Becomes the active blocker. */
+  apiError?: { kind: string; message: string | null };
+  /** Cap on transcript bytes parsed (PreCompact: the file is mid-rewrite). */
+  transcriptMaxBytes?: number;
   now?: Date;
 }
 
@@ -78,7 +82,7 @@ function inferNextStep(failing: TestFailure | null | undefined, hasChanges: bool
 export async function compileFresh(input: CaptureInput): Promise<Fresh> {
   let parsed: ParsedTranscript | null = null;
   if (input.transcriptPath && fs.existsSync(input.transcriptPath)) {
-    const p = await parseTranscript(input.transcriptPath);
+    const p = await parseTranscript(input.transcriptPath, input.transcriptMaxBytes ? { maxBytes: input.transcriptMaxBytes } : {});
     if (p.stats.error === null) parsed = p;
   }
 
@@ -101,6 +105,11 @@ export async function compileFresh(input: CaptureInput): Promise<Fresh> {
     };
   } else if (failingTest === null) {
     blocker = null;
+  }
+
+  if (input.apiError) {
+    const msg = input.apiError.message ? `: ${input.apiError.message.replace(/\s+/g, " ").trim()}` : "";
+    blocker = { value: redactAndTruncate(`API error (${input.apiError.kind})${msg}`, 220, "start").text, source: "transcript_inferred" };
   }
 
   const rawNote = input.lastMessage ?? parsed?.lastAssistantText ?? null;
@@ -222,8 +231,10 @@ export async function runCapture(
   input: CaptureInput,
   opts: { dryRun?: boolean; store?: StoreOptions; existing?: HandoffState | null } = {},
 ): Promise<CaptureResult> {
+  // The store creates .ctx/ with mkdir -p; never let a bogus cwd (e.g. from a hook payload) create a directory tree.
+  if (!fs.existsSync(input.cwd)) throw new Error(`cwd does not exist: ${input.cwd}`);
   const fresh = await compileFresh(input);
   if (opts.dryRun) return { state: mergeStates(opts.existing ?? null, fresh), written: false };
-  const state = updateState(input.cwd, (existing) => mergeStates(existing, fresh), opts.store);
+  const state = updateState(resolveStoreRoot(input.cwd), (existing) => mergeStates(existing, fresh), opts.store);
   return { state, written: true };
 }
