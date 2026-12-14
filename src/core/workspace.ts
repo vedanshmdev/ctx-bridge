@@ -32,8 +32,21 @@ export function canonicalizePath(p: string): string {
   return real;
 }
 
-function samePath(a: string, b: string): boolean {
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+const normForCompare = (p: string): string => {
+  const n = p.replace(/\\/g, "/").replace(/\/+$/, "");
+  return process.platform === "win32" ? n.toLowerCase() : n;
+};
+
+/** Path equality that ignores slash style, trailing slash and (on win32) case. */
+export function samePath(a: string, b: string): boolean {
+  return normForCompare(a) === normForCompare(b);
+}
+
+/** True if `child` equals `parent` or lives inside it. */
+export function isInsidePath(child: string, parent: string): boolean {
+  const c = normForCompare(child);
+  const p = normForCompare(parent);
+  return c === p || c.startsWith(p + "/");
 }
 
 const sha256 = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
@@ -174,4 +187,10 @@ export function computeFreshness(saved: WorkspaceIdentity, current: WorkspaceIde
   const b = current.dirtyFileHashes;
   const changed = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((p) => a[p] !== b[p]).sort(cmp);
   return { kind: "drifted", changedPaths: changed };
+}
+
+/** Re-inspect `cwd` and compare against a saved identity. Shared by status, inject and MCP. */
+export function checkFreshness(cwd: string, saved: WorkspaceIdentity): Freshness {
+  const current = inspectWorkspace(cwd, { transcriptPaths: Object.keys(saved.dirtyFileHashes) }).identity;
+  return computeFreshness(saved, current);
 }

@@ -174,16 +174,34 @@ export function readState(cwd: string): ReadResult {
   }
 }
 
-/** Write state.json then HANDOFF.md (hash footer), both atomically, under the lock. */
-export function writeState(cwd: string, state: HandoffState, opts: StoreOptions = {}): { stateHash: string } {
+function writeFiles(cwd: string, state: HandoffState, opts: StoreOptions): { stateHash: string } {
   const p = ctxPaths(cwd);
   const json = JSON.stringify(state, null, 2) + "\n";
   const stateHash = hashContent(json);
-  withLock(cwd, () => {
-    atomicWriteFile(p.state, json, opts);
-    atomicWriteFile(p.handoff, renderHandoffFile(state, stateHash), opts);
-  }, opts);
+  atomicWriteFile(p.state, json, opts);
+  atomicWriteFile(p.handoff, renderHandoffFile(state, stateHash), opts);
   return { stateHash };
+}
+
+/** Write state.json then HANDOFF.md (hash footer), both atomically, under the lock. */
+export function writeState(cwd: string, state: HandoffState, opts: StoreOptions = {}): { stateHash: string } {
+  return withLock(cwd, () => writeFiles(cwd, state, opts), opts);
+}
+
+/**
+ * Read-modify-write under ONE lock hold, so concurrent captures cannot both derive
+ * the same captureSeq from the same prior state. `fn` must be synchronous and fast.
+ */
+export function updateState(
+  cwd: string,
+  fn: (existing: HandoffState | null) => HandoffState,
+  opts: StoreOptions = {},
+): HandoffState {
+  return withLock(cwd, () => {
+    const next = fn(readState(cwd).state);
+    writeFiles(cwd, next, opts);
+    return next;
+  }, opts);
 }
 
 /** True if HANDOFF.md exists and its footer matches the current state.json. */
