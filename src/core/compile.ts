@@ -17,6 +17,7 @@ import type {
 import { SCHEMA_VERSION } from "./schema.js";
 import { getDiffSnippets } from "./git.js";
 import { redactAndTruncate } from "./redactor.js";
+import { parseCodexRollout } from "./codex.js";
 import { parseTranscript, type ParsedTranscript } from "./transcript.js";
 import { inspectWorkspace, resolveStoreRoot } from "./workspace.js";
 import { updateState, type StoreOptions } from "./store.js";
@@ -82,7 +83,8 @@ function inferNextStep(failing: TestFailure | null | undefined, hasChanges: bool
 export async function compileFresh(input: CaptureInput): Promise<Fresh> {
   let parsed: ParsedTranscript | null = null;
   if (input.transcriptPath && fs.existsSync(input.transcriptPath)) {
-    const p = await parseTranscript(input.transcriptPath, input.transcriptMaxBytes ? { maxBytes: input.transcriptMaxBytes } : {});
+    const parse = input.agent === "codex" ? parseCodexRollout : parseTranscript;
+    const p = await parse(input.transcriptPath, input.transcriptMaxBytes ? { maxBytes: input.transcriptMaxBytes } : {});
     if (p.stats.error === null) parsed = p;
   }
 

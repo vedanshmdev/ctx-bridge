@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-// ctx-bridge CLI. Commands: capture (incl. --from-hook), inject, status, inspect, clear, rescue, mcp.
-// (init and uninstall arrive in Phase 8.)
+// ctx-bridge CLI. Commands: capture (incl. --from-hook), inject, status, inspect, clear, rescue, mcp, init, uninstall.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as readline from "node:readline";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Command, CommanderError, Option } from "commander";
 import type { Freshness, HandoffState } from "../core/schema.js";
 import { TRIGGER_EVENTS, runCapture } from "../core/compile.js";
@@ -16,7 +15,12 @@ import { appendCaptureLog, HOOK_DEADLINE_MS, parseHookPayload, planHookCapture, 
 import { buildHandoffText, formatAge } from "../core/inject.js";
 import { runMcpServer } from "../mcp/server.js";
 import { claudeProjectsDir, findSessionById, listClaudeSessions, summarizeSessions } from "../core/sessions.js";
+import { COMPRESSED_ROLLOUT_ERROR, codexSessionsDir, findCodexSessionById, listCodexSessions } from "../core/codex.js";
 import type { TriggerEvent } from "../core/schema.js";
+import { claudeSettingsPath, installClaudeHooks, uninstallClaudeHooks } from "../config/claude.js";
+import { codexConfigPath, installCodexConfig, uninstallCodexConfig } from "../config/codex.js";
+import { addGitExclude, removeGitExclude } from "../config/exclude.js";
+import type { ConfigResult } from "../config/result.js";
 
 export interface Io {
   out(text: string): void;
@@ -217,17 +221,17 @@ interface RescueOpts { list?: boolean; session?: string; latest?: boolean; trans
 
 function rescueCmd(o: RescueOpts): Handler {
   return async (io, cwd, g) => {
-    if (o.agent === "codex") {
-      io.err("ctx-bridge: rescue for Codex sessions is not implemented yet (planned for Phase 8).\n");
-      return 1;
-    }
+    const codex = o.agent === "codex";
+    const label = codex ? "Codex" : "Claude Code";
     const repo = inspectWorkspace(cwd).identity.canonicalRepoPath;
-    const projectsDir = claudeProjectsDir();
+    const projectsDir = codex ? codexSessionsDir() : claudeProjectsDir();
+    const list = (limit?: number) => (codex ? listCodexSessions(repo, { sessionsDir: projectsDir, limit }) : listClaudeSessions(repo, { projectsDir, limit }));
+    const find = (id: string) => (codex ? findCodexSessionById(id, projectsDir) : findSessionById(id, projectsDir));
 
     if (o.list) {
-      const rows = await summarizeSessions(listClaudeSessions(repo, { projectsDir }));
+      const rows = await summarizeSessions(list(), o.agent);
       if (g.json) io.out(JSON.stringify(rows.map((r) => ({ id: r.id, modified: new Date(r.mtimeMs).toISOString(), size: r.size, cwd: r.cwd, goal: r.goal }))) + "\n");
-      else if (rows.length === 0) io.out(`No Claude Code sessions found for ${repo}\n`);
+      else if (rows.length === 0) io.out(`No ${label} sessions found for ${repo}\n`);
       else io.out(rows.map((r) => `${r.id}  ${new Date(r.mtimeMs).toISOString()}  ${Math.round(r.size / 1024)} KB  ${(r.goal ?? "(no prompt)").replace(/\s+/g, " ").slice(0, 70)}`).join("\n") + "\n");
       return 0;
     }
@@ -238,14 +242,15 @@ function rescueCmd(o: RescueOpts): Handler {
       file = path.resolve(o.transcript);
       if (!fs.existsSync(file)) { io.err(`ctx-bridge: transcript not found: ${file}\n`); return 1; }
     } else if (o.session) {
-      const s = findSessionById(o.session, projectsDir);
+      const s = find(o.session);
+      if (s && s.file.toLowerCase().endsWith(".zst")) { io.err(`ctx-bridge: ${COMPRESSED_ROLLOUT_ERROR}: ${s.file}\n`); return 1; }
       if (!s) { io.err(`ctx-bridge: no session "${o.session}" under ${projectsDir}\n`); return 1; }
       if (s.cwd && !isInsidePath(s.cwd, repo)) io.err(`ctx-bridge: warning: session was recorded in ${s.cwd}, not in ${repo}\n`);
       file = s.file;
       sessionId = s.id;
     } else if (o.latest) {
-      const rows = await summarizeSessions(listClaudeSessions(repo, { projectsDir, limit: 5 }));
-      if (rows.length === 0) { io.err(`ctx-bridge: no Claude Code sessions recorded for ${repo}\n`); return 1; }
+      const rows = await summarizeSessions(list(5), o.agent);
+      if (rows.length === 0) { io.err(`ctx-bridge: no ${label} sessions recorded for ${repo}\n`); return 1; }
       io.err("Candidate sessions (newest first):\n" + rows.map((r, i) => `${i === 0 ? ">" : " "} ${r.id}  ${new Date(r.mtimeMs).toISOString()}  ${(r.goal ?? "(no prompt)").replace(/\s+/g, " ").slice(0, 60)}\n`).join(""));
       if (!io.isTTY) {
         io.err("ctx-bridge: refusing to pick a session non-interactively. Re-run with --session <id>.\n");
@@ -260,13 +265,90 @@ function rescueCmd(o: RescueOpts): Handler {
     }
 
     const { state, written } = await runCapture(
-      { cwd, agent: "claude-code", trigger: "rescue", sessionId, transcriptPath: file },
+      { cwd, agent: o.agent, trigger: "rescue", sessionId, transcriptPath: file },
       { dryRun: o.dryRun, existing: o.dryRun ? readState(cwd).state : undefined },
     );
     if (g.json) io.out(JSON.stringify({ written, captureSeq: state.capture.captureSeq, summary: state.summary }) + "\n");
     else if (o.dryRun) io.out(renderLayer1(state) + "\n\n(dry run: nothing written)\n");
     else if (!g.quiet) io.out(`Rescued #${state.capture.captureSeq} from ${path.basename(file)} on ${where(state)} [${state.workspace.confidence}]\n`);
     return 0;
+  };
+}
+
+// ---- init / uninstall ---------------------------------------------------
+
+/** Absolute path of the built CLI (what the hook commands and the Codex MCP entry point at), or null if unbuilt. */
+export function resolveCliPath(): string | null {
+  const here = fileURLToPath(import.meta.url);
+  if (here.endsWith(".js")) return here; // running from dist/
+  const built = path.resolve(path.dirname(here), "../../dist/cli/index.js"); // running from src/ (tsx)
+  return fs.existsSync(built) ? built : null;
+}
+
+function reportConfig(io: Io, g: Globals, results: ConfigResult[]): number {
+  if (g.json) io.out(JSON.stringify(results) + "\n");
+  else if (!g.quiet) {
+    for (const r of results) {
+      io.out(`${r.action.padEnd(9)} ${r.target}: ${r.file}\n`);
+      for (const n of r.notes) io.out(`          ${n}\n`);
+    }
+  }
+  return results.some((r) => r.action === "error") ? 1 : 0;
+}
+
+interface InitOpts { scope: "project" | "user"; claude?: boolean; codex?: boolean; dryRun?: boolean }
+
+function initCmd(o: InitOpts): Handler {
+  return async (io, cwd, g) => {
+    const cli = resolveCliPath();
+    if (!cli) {
+      io.err("ctx-bridge: dist/cli/index.js not found. Run `npm run build` first; hooks must point at the built CLI.\n");
+      return 1;
+    }
+    const explicit = Boolean(o.claude || o.codex);
+    const results: ConfigResult[] = [];
+    if (!explicit || o.claude) {
+      const r = installClaudeHooks(claudeSettingsPath(o.scope, cwd), cli, { dryRun: o.dryRun });
+      r.target = `claude hooks (${o.scope})`;
+      results.push(r);
+    }
+    if (!explicit || o.codex) results.push(installCodexConfig(codexConfigPath(), cli, { dryRun: o.dryRun, force: Boolean(o.codex) }));
+    results.push(addGitExclude(cwd, { dryRun: o.dryRun }));
+    if (!g.json && !g.quiet && o.dryRun) io.out("(dry run: nothing written)\n");
+    return reportConfig(io, g, results);
+  };
+}
+
+function uninstallCmd(o: { purge?: boolean; yes?: boolean; dryRun?: boolean }): Handler {
+  return async (io, cwd, g) => {
+    const dryRun = o.dryRun;
+    const results: ConfigResult[] = [
+      uninstallClaudeHooks(claudeSettingsPath("project", cwd), { dryRun }),
+      uninstallClaudeHooks(claudeSettingsPath("user", cwd), { dryRun }),
+      uninstallCodexConfig(codexConfigPath(), { dryRun }),
+      removeGitExclude(cwd, { dryRun }),
+    ];
+    // Distinguish the two Claude lines in the report.
+    results[0]!.target = "claude hooks (project)";
+    results[1]!.target = "claude hooks (user)";
+
+    if (o.purge) {
+      const dir = ctxPaths(cwd).dir;
+      if (!fs.existsSync(dir)) {
+        results.push({ target: "ctx data", file: dir, action: "unchanged", notes: [".ctx/ does not exist"] });
+      } else if (dryRun) {
+        results.push({ target: "ctx data", file: dir, action: "removed", notes: ["dry run: not deleted"] });
+      } else if (!o.yes && !io.isTTY) {
+        results.push({ target: "ctx data", file: dir, action: "error", notes: ["refusing to delete .ctx/ without --yes in a non-interactive session"] });
+      } else if (!o.yes && !(await io.confirm(`Delete ${dir} (saved handoff state)? [y/N] `))) {
+        results.push({ target: "ctx data", file: dir, action: "skipped", notes: ["declined"] });
+      } else {
+        fs.rmSync(dir, { recursive: true, force: true });
+        results.push({ target: "ctx data", file: dir, action: "removed", notes: [] });
+      }
+    }
+    if (!g.json && !g.quiet && dryRun) io.out("(dry run: nothing written)\n");
+    return reportConfig(io, g, results);
   };
 }
 
@@ -339,6 +421,19 @@ export async function runCli(argv: string[], io: Io = defaultIo()): Promise<numb
     .addOption(agentOpt())
     .option("--dry-run", "show the result without writing")
     .action(run((o) => rescueCmd(o as unknown as RescueOpts)));
+
+  program.command("init").description("Register ctx-bridge hooks (Claude Code) and the MCP server (Codex); idempotent")
+    .addOption(new Option("--scope <scope>", "where to write Claude Code hooks").choices(["project", "user"]).default("project"))
+    .option("--claude", "only configure Claude Code")
+    .option("--codex", "only configure Codex (creates ~/.codex if missing)")
+    .option("--dry-run", "show what would change without writing")
+    .action(run((o) => initCmd(o as unknown as InitOpts)));
+
+  program.command("uninstall").description("Remove only ctx-bridge entries from Claude Code settings, Codex config and .git/info/exclude")
+    .option("--purge", "also delete this repo's .ctx/ directory")
+    .option("--yes", "do not prompt for --purge")
+    .option("--dry-run", "show what would change without writing")
+    .action(run((o) => uninstallCmd(o as unknown as { purge?: boolean; yes?: boolean; dryRun?: boolean })));
 
   try {
     await program.parseAsync(argv, { from: "user" });

@@ -350,12 +350,9 @@ describe("rescue", () => {
     assert.equal(readState(d).state?.capture.triggerEvent, "rescue");
   });
 
-  test("usage errors: no mode, codex agent, missing transcript", async () => {
+  test("usage errors: no mode, missing transcript", async () => {
     const d = repo();
     assert.equal((await cli(["--cwd", d, "rescue"])).code, 1);
-    const cx = await cli(["--cwd", d, "rescue", "--agent", "codex", "--list"]);
-    assert.equal(cx.code, 1);
-    assert.match(cx.err, /Phase 8/);
     assert.equal((await cli(["--cwd", d, "rescue", "--transcript", path.join(d, "x.jsonl")])).code, 1);
   });
 });

@@ -6,6 +6,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { isInsidePath } from "./workspace.js";
+import { parseCodexRollout } from "./codex.js";
 import { parseTranscript } from "./transcript.js";
 
 export interface SessionInfo {
@@ -101,10 +102,14 @@ export function findSessionById(id: string, projectsDir: string = claudeProjects
 }
 
 /** Attach a short goal preview to each session (parses at most a 1 MB window per file). */
-export async function summarizeSessions(list: SessionInfo[]): Promise<SessionSummary[]> {
+export async function summarizeSessions(
+  list: SessionInfo[],
+  agent: "claude-code" | "codex" = "claude-code",
+): Promise<SessionSummary[]> {
+  const parse = agent === "codex" ? parseCodexRollout : parseTranscript;
   const out: SessionSummary[] = [];
   for (const s of list) {
-    const p = await parseTranscript(s.file, { maxBytes: 1024 * 1024, headBytes: 256 * 1024 });
+    const p = await parse(s.file, { maxBytes: 1024 * 1024, headBytes: 256 * 1024 });
     out.push({ ...s, goal: p.goal });
   }
   return out;

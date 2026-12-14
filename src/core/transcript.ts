@@ -122,7 +122,7 @@ export function extractUserText(content: unknown): string | null {
 
 // ---- line streaming -----------------------------------------------------
 
-async function forEachLine(
+export async function forEachLine(
   file: string,
   range: { start?: number; end?: number },
   skipFirst: boolean,
