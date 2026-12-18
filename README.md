@@ -11,7 +11,7 @@ A zero-cloud CLI and stdio MCP server that compiles *deterministic* git, test an
 ![MCP](https://img.shields.io/badge/MCP-stdio-8A2BE2)
 ![Cloud](https://img.shields.io/badge/cloud-zero-success)
 ![Runtime deps](https://img.shields.io/badge/runtime%20deps-2-informational)
-![License](https://img.shields.io/badge/license-ISC-blue)
+![License](https://img.shields.io/badge/license-MIT-blue)
 
 [Quick start](#quick-start) · [How it works](#how-it-works) · [Commands](#commands) · [MCP tools](#mcp-tools) · [Safety](#safety-and-privacy) · [Development](#development)
 
@@ -55,6 +55,17 @@ The full failing-test output and diff snippets (Layer 2) are not in that summary
 ## Quick start
 
 Requires **Node 20.19+** and **git** (folders that are not git repositories still work, in a reduced `partial` mode).
+
+**From npm:**
+
+```bash
+npm install -g ctx-handover
+ctx-handover init
+```
+
+Run `init` after a global install, not through `npx`: hooks store the absolute path of the CLI, and `npx` runs from a temporary cache that gets cleaned up (`init` refuses to run from one).
+
+**From source:**
 
 ```bash
 git clone https://github.com/vedanshmdev/ctx-handover.git
@@ -197,8 +208,7 @@ Honest notes, so nothing surprises you:
 - **Codex has no hook integration here.** Codex sessions are saved through `checkpoint_state` or `rescue --agent codex`, not automatically.
 - **Compressed Codex rollouts (`.jsonl.zst`) are not supported** on Node 20.
 - **Developed and tested on Windows 11 with Node 20.** Path and file handling are written to be cross-platform.
-- **Not published to npm.** Install from source as shown above.
 
 ## License
 
-ISC, as declared in `package.json`.
+MIT. See [LICENSE](LICENSE).

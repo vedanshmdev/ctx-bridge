@@ -293,6 +293,15 @@ export function resolveCliPath(): string | null {
   return fs.existsSync(built) ? built : null;
 }
 
+/**
+ * True for a path inside a throw-away package cache (`npx`, `pnpm dlx`, `bunx`, `yarn dlx`). Hooks and MCP entries
+ * store the absolute path of this CLI, so registering such a path would silently break once the cache is cleaned.
+ */
+export function isEphemeralInstallPath(p: string): boolean {
+  const n = p.replace(/\\/g, "/").toLowerCase();
+  return /\/_npx\//.test(n) || /\/(?:pnpm\/)?dlx[-\w]*\//.test(n) || /\/bunx-[^/]*\//.test(n) || /\/xfs-[^/]*\//.test(n);
+}
+
 function reportConfig(io: Io, g: Globals, results: ConfigResult[]): number {
   if (g.json) io.out(JSON.stringify(results) + "\n");
   else if (!g.quiet) {
@@ -311,6 +320,13 @@ function initCmd(o: InitOpts): Handler {
     const cli = resolveCliPath();
     if (!cli) {
       io.err("ctx-handover: dist/cli/index.js not found. Run `npm run build` first; hooks must point at the built CLI.\n");
+      return 1;
+    }
+    if (isEphemeralInstallPath(cli)) {
+      io.err(
+        "ctx-handover: refusing to register hooks from a temporary npx/dlx cache; they would break when the cache is cleaned.\n" +
+        "Install it first, then run init:  npm install -g ctx-handover && ctx-handover init\n",
+      );
       return 1;
     }
     const explicit = Boolean(o.claude || o.codex);

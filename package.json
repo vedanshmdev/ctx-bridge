@@ -1,6 +1,6 @@
 {
   "name": "ctx-handover",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Zero-cloud handoff snapshots for switching between Claude Code and Codex CLI: deterministic git, test and transcript evidence, served over hooks and a stdio MCP server.",
   "keywords": [
     "claude-code",
@@ -22,8 +22,8 @@
   "bugs": {
     "url": "https://github.com/vedanshmdev/ctx-handover/issues"
   },
-  "license": "ISC",
-  "author": "",
+  "license": "MIT",
+  "author": "Vedansh Mishra",
   "type": "module",
   "bin": {
     "ctx-handover": "./dist/cli/index.js"

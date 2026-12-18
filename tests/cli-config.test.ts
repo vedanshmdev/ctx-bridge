@@ -2,7 +2,7 @@ import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { runCli, resolveCliPath, type Io } from "../src/cli/index.js";
+import { isEphemeralInstallPath, runCli, resolveCliPath, type Io } from "../src/cli/index.js";
 import { gitExcludePath } from "../src/config/exclude.js";
 import { ctxPaths, readState } from "../src/core/store.js";
 import { ensureBuilt } from "./helpers/build.js";
@@ -323,5 +323,25 @@ describe("rescue --agent codex", () => {
     const r = await cli(["--cwd", repo(), "rescue", "--agent", "codex", "--list"]);
     assert.equal(r.code, 0);
     assert.match(r.out, /No Codex sessions found/);
+  });
+});
+
+describe("isEphemeralInstallPath", () => {
+  test("flags npx / dlx / bunx caches (Windows and POSIX styles)", () => {
+    for (const p of [
+      "C:\\Users\\me\\AppData\\Local\\npm-cache\\_npx\\1a2b3c\\node_modules\\ctx-handover\\dist\\cli\\index.js",
+      "/home/me/.npm/_npx/9f8e7d/node_modules/ctx-handover/dist/cli/index.js",
+      "/home/me/.cache/pnpm/dlx/abc123/node_modules/ctx-handover/dist/cli/index.js",
+      "/tmp/bunx-1000-ctx-handover@latest/node_modules/ctx-handover/dist/cli/index.js",
+      "/tmp/xfs-1234/dlx-5/node_modules/ctx-handover/dist/cli/index.js",
+    ]) assert.equal(isEphemeralInstallPath(p), true, p);
+  });
+
+  test("does not flag normal installs", () => {
+    for (const p of [
+      "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\ctx-handover\\dist\\cli\\index.js",
+      "/usr/local/lib/node_modules/ctx-handover/dist/cli/index.js",
+      "/home/me/projects/ctx-handover/dist/cli/index.js",
+    ]) assert.equal(isEphemeralInstallPath(p), false, p);
   });
 });
