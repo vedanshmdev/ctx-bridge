@@ -31,7 +31,7 @@ describe("buildHandoffText", () => {
     const d = repo(); await cap(d);
     const { text, freshness } = buildHandoffText(d);
     assert.deepEqual(freshness, { kind: "fresh" });
-    assert.match(text, /^ctx-bridge: handoff from the previous session \(claude-code, Stop\):\n# Handoff in_progress \| main@/);
+    assert.match(text, /^ctx-handover: handoff from the previous session \(claude-code, Stop\):\n# Handoff in_progress \| main@/);
     assert.ok(!/DRIFTED|DIVERGED|STALE|PARTIAL/.test(text));
   });
 

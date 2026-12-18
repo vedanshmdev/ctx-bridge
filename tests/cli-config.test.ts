@@ -61,11 +61,11 @@ describe("init", () => {
     assert.equal(r.code, 0, r.err);
     const settings = JSON.parse(read(path.join(d, ".claude", "settings.json")));
     assert.deepEqual(Object.keys(settings.hooks), ["Stop", "StopFailure", "Interrupt", "PreCompact", "SessionStart"]);
-    assert.match(read(path.join(codexDir, "config.toml")), /\[mcp_servers\.ctx-bridge\]/);
+    assert.match(read(path.join(codexDir, "config.toml")), /\[mcp_servers\.ctx-handover\]/);
     assert.match(read(gitExcludePath(d)!), /^\.ctx\/$/m);
     assert.match(r.out, /claude hooks \(project\)/);
     assert.match(r.out, /claude mcp \(project\)/);
-    assert.deepEqual(JSON.parse(read(path.join(d, ".mcp.json"))).mcpServers["ctx-bridge"].args.at(-1), "mcp");
+    assert.deepEqual(JSON.parse(read(path.join(d, ".mcp.json"))).mcpServers["ctx-handover"].args.at(-1), "mcp");
     assert.match(r.out, /codex mcp/);
     assert.match(r.out, /git exclude/);
   });
@@ -78,7 +78,7 @@ describe("init", () => {
     assert.ok(!fs.existsSync(path.join(d, ".claude")));
     // ~/.claude.json is never edited: the user gets the exact command instead
     assert.ok(!fs.existsSync(path.join(d, ".mcp.json")));
-    assert.match(r.out, /claude mcp add --scope user ctx-bridge -- node ".*dist\/cli\/index\.js" mcp/);
+    assert.match(r.out, /claude mcp add --scope user ctx-handover -- node ".*dist\/cli\/index\.js" mcp/);
   });
 
   test("run from a subdirectory it still configures the repo root", async () => {
@@ -150,7 +150,7 @@ describe("init", () => {
     assert.equal(r.code, 1);
     assert.match(r.out, /error\s+claude hooks/);
     assert.equal(read(path.join(d, ".claude", "settings.json")), "{ broken");
-    assert.match(read(path.join(codexDir, "config.toml")), /ctx-bridge/);
+    assert.match(read(path.join(codexDir, "config.toml")), /ctx-handover/);
   });
 
   test("outside a git repo the exclude step is skipped without failing", async () => {
@@ -173,7 +173,7 @@ describe("uninstall", () => {
     assert.ok(!fs.existsSync(path.join(d, ".mcp.json")));
     assert.ok(!fs.existsSync(path.join(claudeDir, "settings.json")));
     assert.ok(!fs.existsSync(path.join(codexDir, "config.toml")));
-    assert.ok(!/ctx-bridge/.test(read(gitExcludePath(d)!)));
+    assert.ok(!/ctx-handover/.test(read(gitExcludePath(d)!)));
   });
 
   test("twice in a row is a no-op the second time", async () => {

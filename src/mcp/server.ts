@@ -23,7 +23,7 @@ export const DETAILS_DEFAULT_CHARS = 8000;
 export const DETAILS_MAX_CHARS = 24000;
 
 const INSTRUCTIONS =
-  "ctx-bridge keeps a compact handoff of the current coding task. Call get_handoff at the start of a session " +
+  "ctx-handover keeps a compact handoff of the current coding task. Call get_handoff at the start of a session " +
   "to resume; call get_handoff_details only when you need diffs, the failing test output or the last note. " +
   "Call checkpoint_state when your goal, next step or blockers change, and before you stop. " +
   "Facts are tagged: [git] verified by git, [test] observed test output, [agent] recorded by an agent, [inferred] a guess.";
@@ -153,7 +153,7 @@ function fail(e: unknown): CallToolResult {
 }
 
 export function createServer(opts: ServerOptions = {}): McpServer {
-  const server = new McpServer({ name: "ctx-bridge", version: "1.0.0" }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: "ctx-handover", version: "1.0.0" }, { instructions: INSTRUCTIONS });
 
   /** Resolve a tool's cwd to an existing directory; never create anything for a bogus path. */
   const workDir = (cwd: string | undefined): string => {

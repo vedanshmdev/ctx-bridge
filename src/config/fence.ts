@@ -2,8 +2,8 @@
 // We only ever touch the lines between our two markers, so install and uninstall are exact inverses:
 // remove(apply(text)) === text for any text (including no trailing newline and CRLF files).
 
-export const FENCE_START = "# >>> ctx-bridge >>>";
-export const FENCE_END = "# <<< ctx-bridge <<<";
+export const FENCE_START = "# >>> ctx-handover >>>";
+export const FENCE_END = "# <<< ctx-handover <<<";
 const NO_EOL = " no-eol"; // start-marker suffix: the original text had no final newline
 
 export type Eol = "\n" | "\r\n";
@@ -21,12 +21,12 @@ interface Located {
 }
 
 function locate(text: string): Located | null {
-  const s = /^# >>> ctx-bridge >>>( no-eol)?[ \t]*\r?$/m.exec(text);
+  const s = /^# >>> ctx-handover >>>( no-eol)?[ \t]*\r?$/m.exec(text);
   if (!s) return null;
   const afterStart = text.indexOf("\n", s.index);
   if (afterStart === -1) return null; // start marker with nothing after it: malformed, leave alone
   const rest = text.slice(afterStart + 1);
-  const e = /^# <<< ctx-bridge <<<[ \t]*\r?$/m.exec(rest);
+  const e = /^# <<< ctx-handover <<<[ \t]*\r?$/m.exec(rest);
   if (!e) return null;
   const bodyEnd = afterStart + 1 + e.index;
   const endLineBreak = text.indexOf("\n", bodyEnd);

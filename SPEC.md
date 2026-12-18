@@ -1,4 +1,4 @@
-# ctx-bridge SPEC
+# ctx-handover SPEC
 
 Zero-cloud local CLI + stdio MCP server that compiles deterministic git, test, and transcript evidence into a two-layer handoff snapshot (`.ctx/state.json` + `.ctx/HANDOFF.md`) for switching between Claude Code and Codex CLI and across fresh sessions.
 
@@ -107,7 +107,7 @@ Deviations from the original diagram, all approved: `capture.captureSeq` added; 
 - `nextStep`, `activeBlocker`, `rejectedApproaches`: `agent_recorded` if set via MCP, otherwise `transcript_inferred`.
 - Trust order, high to low: `git_verified` / `test_output_observed` (each authoritative for its own fields) > `agent_recorded` > `transcript_inferred`. A merge may replace a value only with one of equal or higher trust. Never promote a source.
 
-## 2. CLI (`ctx-bridge`, commander)
+## 2. CLI (`ctx-handover`, commander)
 
 Global flags: `--cwd <path>` (default `process.cwd()`), `--json`, `--quiet`.
 Exit codes: `0` ok, `1` error, `2` stale or nothing to resume (only from `status --check`).
@@ -115,8 +115,8 @@ Exit codes: `0` ok, `1` error, `2` stale or nothing to resume (only from `status
 | Command | Flags | Behavior |
 |---|---|---|
 | `init` | `--scope <project\|user>` (default `project`), `--claude`, `--codex` (both if neither given), `--dry-run` | Merge hooks into `.claude/settings.json`, add the MCP block to `~/.codex/config.toml`, add `.ctx/` to `.git/info/exclude`. Idempotent. |
-| `uninstall` | `--purge` (also delete `.ctx/`), `--dry-run` | Remove only ctx-bridge entries. |
-| `capture` | `--event <name>` (optional), `--from-hook`, `--agent <claude-code\|codex>`, `--transcript <path>`, `--session-id <id>`, `--last-message <text>` | Compile and write state. With `--from-hook`, read JSON from stdin. If `--event` is not passed, infer the event from `hook_event_name` in the stdin JSON, so hook configuration is just `ctx-bridge capture --from-hook`. An explicit `--event` overrides stdin. If neither is available, the event falls back to `manual` and a warning goes to `.ctx/capture.log`. With `--from-hook` it never blocks: always exit 0, no stdout, errors go to `.ctx/capture.log`. |
+| `uninstall` | `--purge` (also delete `.ctx/`), `--dry-run` | Remove only ctx-handover entries. |
+| `capture` | `--event <name>` (optional), `--from-hook`, `--agent <claude-code\|codex>`, `--transcript <path>`, `--session-id <id>`, `--last-message <text>` | Compile and write state. With `--from-hook`, read JSON from stdin. If `--event` is not passed, infer the event from `hook_event_name` in the stdin JSON, so hook configuration is just `ctx-handover capture --from-hook`. An explicit `--event` overrides stdin. If neither is available, the event falls back to `manual` and a warning goes to `.ctx/capture.log`. With `--from-hook` it never blocks: always exit 0, no stdout, errors go to `.ctx/capture.log`. |
 | `inject` | `--format <hook\|markdown>` (default `hook`), `--max-chars <n>` (default 1500) | SessionStart: print Layer 1 plus a freshness warning to stdout. Print nothing if there is no state. Never mutates state. |
 | `status` | `--check` | Print freshness, age, branch, confidence. With `--check`, exit 2 unless fresh. |
 | `inspect` | `--layer <1\|2>`, `--file <path>`, `--raw` | Print Layer 1 (default) or Layer 2 evidence. `--raw` prints `state.json`. |
@@ -124,7 +124,7 @@ Exit codes: `0` ok, `1` error, `2` stale or nothing to resume (only from `status
 | `rescue` | `--list`, `--session <id>`, `--latest`, `--transcript <path>`, `--agent <claude-code\|codex>`, `--dry-run` | Manual capture from an on-disk session `.jsonl` when hooks never fired (crash, rate limit). Event is `rescue`. |
 | `mcp` | none | Run the stdio MCP server (section 3). |
 
-## 3. MCP server (stdio, `ctx-bridge mcp`)
+## 3. MCP server (stdio, `ctx-handover mcp`)
 
 All tools accept an optional `cwd` (default: server cwd). Input schemas use the zod support in the SDK.
 
@@ -167,7 +167,7 @@ Errors return `isError: true` with a plain-text reason. Never write anything to 
 
 ## 4. Hook handling
 
-`init` registers `ctx-bridge capture --from-hook` for each event (no `--event`; the event comes from `hook_event_name` in stdin), and `ctx-bridge inject` for SessionStart. Every hook receives JSON on stdin including `session_id`, `transcript_path`, `cwd`, `hook_event_name`.
+`init` registers `ctx-handover capture --from-hook` for each event (no `--event`; the event comes from `hook_event_name` in stdin), and `ctx-handover inject` for SessionStart. Every hook receives JSON on stdin including `session_id`, `transcript_path`, `cwd`, `hook_event_name`.
 
 | Event | Behavior |
 |---|---|
@@ -212,9 +212,9 @@ fingerprint = sha256( canonicalRepoPath \0 branch \0 HEAD \0
 - Corrupt or unparseable `state.json`: rename to `state.json.corrupt-<timestamp>` and start fresh. Never crash a hook.
 
 ### 5.5 Idempotent config merging
-- `.claude/settings.json`: parse JSON (tolerate a missing file). For each event, append a hook entry only if no existing entry's command starts with `ctx-bridge capture` (or `ctx-bridge inject`). Preserve other hooks, key order and unknown fields. Write atomically. If the JSON is invalid, abort without modifying it and report why.
-- `~/.codex/config.toml`: no TOML dependency is allowed, so manage only a fenced block, `# >>> ctx-bridge >>>` to `# <<< ctx-bridge <<<`, by text replacement. If an unfenced `[mcp_servers.ctx-bridge]` already exists, leave it alone and warn.
-- `uninstall` removes only ctx-bridge entries and the fenced block. Running `init` twice, then `uninstall` twice, must leave files byte-identical to their pre-`init` state.
+- `.claude/settings.json`: parse JSON (tolerate a missing file). For each event, append a hook entry only if no existing entry's command starts with `ctx-handover capture` (or `ctx-handover inject`). Preserve other hooks, key order and unknown fields. Write atomically. If the JSON is invalid, abort without modifying it and report why.
+- `~/.codex/config.toml`: no TOML dependency is allowed, so manage only a fenced block, `# >>> ctx-handover >>>` to `# <<< ctx-handover <<<`, by text replacement. If an unfenced `[mcp_servers.ctx-handover]` already exists, leave it alone and warn.
+- `uninstall` removes only ctx-handover entries and the fenced block. Running `init` twice, then `uninstall` twice, must leave files byte-identical to their pre-`init` state.
 - Hook command path: use a stable absolute form (`node <abs path>/dist/cli/index.js`) because a `.cmd` shim is not reliable under hook shells on Windows. Final choice is made in Phase 8.
 
 ### 5.6 Hook performance and safety

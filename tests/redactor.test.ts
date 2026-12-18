@@ -95,7 +95,7 @@ describe("key-value assignments", () => {
   });
 
   test("unrelated keys are untouched", () => {
-    const s = "max_tokens: 100\nname=ctx-bridge";
+    const s = "max_tokens: 100\nname=ctx-handover";
     assert.equal(redact(s).text, s);
   });
 

@@ -197,7 +197,7 @@ describe("inject", () => {
     run(["capture", "--from-hook"], payload(d, { transcript_path: t }), d);
     const r = run(["inject"], start(d), d);
     assert.equal(r.status, 0);
-    assert.match(r.stdout, /^ctx-bridge: handoff from the previous session/);
+    assert.match(r.stdout, /^ctx-handover: handoff from the previous session/);
     assert.match(r.stdout, /Goal \[inferred\]: Ship the hooks/);
     assert.match(r.stdout, /Blocker/);
     assert.ok(r.stdout.length <= 1501);

@@ -41,7 +41,7 @@ export function removeGitExclude(cwd: string, opts: WriteOptions = {}): ConfigRe
   const text = readTextIfExists(file);
   if (text === null) return result(label, file, "unchanged", "file does not exist");
   const r = removeBlock(text);
-  if (!r.removed) return result(label, file, "unchanged", "no ctx-bridge block");
+  if (!r.removed) return result(label, file, "unchanged", "no ctx-handover block");
   if (r.text === "") {
     if (!opts.dryRun) fs.unlinkSync(file); // the file existed only to hold our entry (git does not need it)
     return result(label, file, "removed", "file was empty after removal and has been deleted");

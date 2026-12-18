@@ -1,4 +1,4 @@
-# ctx-bridge
+# ctx-handover
 
 Zero-cloud local CLI + stdio MCP server that compiles deterministic git, test, and transcript evidence into a two-layer handoff snapshot (`.ctx/state.json` + `.ctx/HANDOFF.md`) for switching between Claude Code and Codex CLI (and across fresh sessions).
 
@@ -19,7 +19,7 @@ Zero-cloud local CLI + stdio MCP server that compiles deterministic git, test, a
 - **Workspace identity & staleness:** Key state by canonical repo/worktree path, branch, and commit SHA; detect manual post-checkpoint file modifications before resuming.
 - **Atomic writes only:** Write to `.ctx/state.json.tmp` and `fs.renameSync()` into `.ctx/state.json`. Never write directly to `state.json`.
 - **Secret redaction:** Pass all diff snippets, assistant messages, and error logs through `src/core/redactor.ts` before writing to disk.
-- **Idempotent config edits:** `init` and `uninstall` must safely merge or remove only `ctx-bridge` entries in `.claude/settings.json` and `~/.codex/config.toml` without clobbering existing user settings.
+- **Idempotent config edits:** `init` and `uninstall` must safely merge or remove only `ctx-handover` entries in `.claude/settings.json` and `~/.codex/config.toml` without clobbering existing user settings.
 
 ## Workflow & Verification
 - Read `SPEC.md` before implementing any module.

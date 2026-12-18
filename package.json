@@ -1,5 +1,5 @@
 {
-  "name": "ctx-bridge",
+  "name": "ctx-handover",
   "version": "1.0.0",
   "description": "Zero-cloud handoff snapshots for switching between Claude Code and Codex CLI: deterministic git, test and transcript evidence, served over hooks and a stdio MCP server.",
   "keywords": [
@@ -14,19 +14,19 @@
     "git",
     "ai-agents"
   ],
-  "homepage": "https://github.com/vedanshmdev/ctx-bridge#readme",
+  "homepage": "https://github.com/vedanshmdev/ctx-handover#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vedanshmdev/ctx-bridge.git"
+    "url": "git+https://github.com/vedanshmdev/ctx-handover.git"
   },
   "bugs": {
-    "url": "https://github.com/vedanshmdev/ctx-bridge/issues"
+    "url": "https://github.com/vedanshmdev/ctx-handover/issues"
   },
   "license": "ISC",
   "author": "",
   "type": "module",
   "bin": {
-    "ctx-bridge": "./dist/cli/index.js"
+    "ctx-handover": "./dist/cli/index.js"
   },
   "files": [
     "dist",

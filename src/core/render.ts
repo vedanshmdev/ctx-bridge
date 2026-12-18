@@ -21,10 +21,10 @@ const CHANGE_CODE: Record<TaggedFileChange["change"], string> = {
   untracked: "?",
 };
 
-const FOOTER_RE = /<!-- ctx-bridge state:([0-9a-f]{16}) -->\s*$/;
+const FOOTER_RE = /<!-- ctx-handover state:([0-9a-f]{16}) -->\s*$/;
 
 export function footerFor(stateHash: string): string {
-  return `<!-- ctx-bridge state:${stateHash.slice(0, 16)} -->`;
+  return `<!-- ctx-handover state:${stateHash.slice(0, 16)} -->`;
 }
 
 /** Hash recorded in a HANDOFF.md footer, or null if absent. */

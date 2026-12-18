@@ -68,7 +68,7 @@ test("SPEC §9: init -> Claude hook capture -> Codex handoff -> drift -> Codex r
   assert.equal(init2.code, 0, init2.err);
   assert.deepEqual([settingsFile, mcpFile, tomlFile, excludeFile].map(read), afterInit, "second init must change nothing");
   const registered = JSON.parse(read(mcpFile)).mcpServers;
-  assert.deepEqual(Object.keys(registered), ["github", "ctx-bridge"], "Claude Code gets the MCP tools too, next to the user's own server");
+  assert.deepEqual(Object.keys(registered), ["github", "ctx-handover"], "Claude Code gets the MCP tools too, next to the user's own server");
 
   const settings = JSON.parse(read(settingsFile));
   assert.equal(settings.model, "opus");
@@ -103,7 +103,7 @@ test("SPEC §9: init -> Claude hook capture -> Codex handoff -> drift -> Codex r
   assert.ok(!git(repo, "status", "--porcelain").includes(".ctx"), ".ctx/ is hidden by the git exclude init added");
 
   // ---- Claude -> Codex: Codex connects to the MCP server registered in ITS config.toml ----
-  const block = /\[mcp_servers\.ctx-bridge\]\s*command = "([^"]+)"\s*args = (\[[^\]]*\])/.exec(read(tomlFile));
+  const block = /\[mcp_servers\.ctx-handover\]\s*command = "([^"]+)"\s*args = (\[[^\]]*\])/.exec(read(tomlFile));
   assert.ok(block, "init wrote the MCP registration");
   const mcpArgs = JSON.parse(block![2]!) as string[];
   const transport = new StdioClientTransport({ command: block![1]!, args: mcpArgs, cwd: repo, env, stderr: "pipe" });

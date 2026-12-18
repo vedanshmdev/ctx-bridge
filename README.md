@@ -1,6 +1,6 @@
 <div align="center">
 
-# ctx-bridge
+# ctx-handover
 
 **Switch between Claude Code and Codex CLI without losing the thread.**
 
@@ -23,7 +23,7 @@ A zero-cloud CLI and stdio MCP server that compiles *deterministic* git, test an
 
 Agent sessions end: a rate limit hits, you interrupt, you want a second opinion from a different model, or you simply start fresh tomorrow. The new session knows nothing, and you spend the first ten minutes re-explaining the goal, the half-finished edits and the test that was failing.
 
-`ctx-bridge` writes that context down for you, automatically, in a form an agent can trust:
+`ctx-handover` writes that context down for you, automatically, in a form an agent can trust:
 
 - **Facts come from git and test output**, not from a model's recollection. Guesses are labelled as guesses.
 - **The handoff is tiny** (about 1,500 characters), so it costs almost nothing to load. Bulky evidence stays on disk and is fetched on demand.
@@ -57,16 +57,16 @@ The full failing-test output and diff snippets (Layer 2) are not in that summary
 Requires **Node 20.19+** and **git** (folders that are not git repositories still work, in a reduced `partial` mode).
 
 ```bash
-git clone https://github.com/vedanshmdev/ctx-bridge.git
-cd ctx-bridge
+git clone https://github.com/vedanshmdev/ctx-handover.git
+cd ctx-handover
 npm install            # installs dependencies and builds dist/ (via the prepare script)
-npm link               # optional: puts `ctx-bridge` on your PATH
+npm link               # optional: puts `ctx-handover` on your PATH
 ```
 
 Then, from inside the project you want to use it in:
 
 ```bash
-ctx-bridge init        # or: node /path/to/ctx-bridge/dist/cli/index.js init
+ctx-handover init        # or: node /path/to/ctx-handover/dist/cli/index.js init
 ```
 
 That is all. Work as usual:
@@ -74,13 +74,13 @@ That is all. Work as usual:
 | Agent | Saves the handoff | Loads the handoff |
 |---|---|---|
 | **Claude Code** | automatically, through hooks (`Stop`, `StopFailure`, `Interrupt`, `PreCompact`) | automatically at `SessionStart`, plus the MCP tools |
-| **Codex CLI** | through the `checkpoint_state` MCP tool, or `ctx-bridge rescue --agent codex` | through the `get_handoff` MCP tool |
+| **Codex CLI** | through the `checkpoint_state` MCP tool, or `ctx-handover rescue --agent codex` | through the `get_handoff` MCP tool |
 
 > **Keep the clone where it is.** The hooks and MCP entries point at the absolute path of `dist/cli/index.js`. Re-running `init` after moving it refreshes them in place.
 >
-> **First launch in Claude Code:** it asks you to approve the project's `ctx-bridge` MCP server. That is Claude Code's normal check for servers declared in `.mcp.json`.
+> **First launch in Claude Code:** it asks you to approve the project's `ctx-handover` MCP server. That is Claude Code's normal check for servers declared in `.mcp.json`.
 
-To register for every project instead of one, use `ctx-bridge init --scope user` and run the `claude mcp add --scope user ...` command it prints. Undo everything at any time with `ctx-bridge uninstall`.
+To register for every project instead of one, use `ctx-handover init --scope user` and run the `claude mcp add --scope user ...` command it prints. Undo everything at any time with `ctx-handover uninstall`.
 
 ## How it works
 
@@ -125,7 +125,7 @@ Global flags: `--cwd <path>`, `--json`, `--quiet`. State always lives at the rep
 | Command | What it does |
 |---|---|
 | `init` | Register hooks, the MCP server and the git exclude. `--scope project\|user`, `--claude`, `--codex`, `--dry-run` |
-| `uninstall` | Remove only ctx-bridge's entries. `--purge --yes` also deletes `.ctx/`; `--dry-run` previews |
+| `uninstall` | Remove only ctx-handover's entries. `--purge --yes` also deletes `.ctx/`; `--dry-run` previews |
 | `capture` | Compile and write the handoff now. `--from-hook` reads a hook payload on stdin and never fails |
 | `inject` | Print the handoff for a `SessionStart` hook, with freshness warnings |
 | `status` | Show freshness, age, branch and confidence. `--check` exits `2` unless the state is fresh |
@@ -138,7 +138,7 @@ Global flags: `--cwd <path>`, `--json`, `--quiet`. State always lives at the rep
 
 ## MCP tools
 
-`ctx-bridge mcp` speaks JSON-RPC over stdio and writes nothing else to stdout. Inputs are validated by schema, and every tool returns structured output.
+`ctx-handover mcp` speaks JSON-RPC over stdio and writes nothing else to stdout. Inputs are validated by schema, and every tool returns structured output.
 
 | Tool | Purpose |
 |---|---|
@@ -153,7 +153,7 @@ Global flags: `--cwd <path>`, `--json`, `--quiet`. State always lives at the rep
 - **Secrets are redacted before anything touches disk.** Known token shapes (cloud keys, GitHub and Slack tokens, JWTs, PEM blocks, credentials in URLs), `password=` style assignments, and a Shannon-entropy fallback. Redaction runs before truncation, so a cut can never leave half a secret behind. Diffs of sensitive files (`.env*`, `*.pem`, `*.key`, `id_rsa*`, `credentials*`) are never captured at all.
 - **Writes are atomic and lock-protected.** State is written to a temp file and renamed into place under a lock file, with retries for Windows file-locking. A corrupt `state.json` is quarantined, not trusted.
 - **Hooks never get in the way.** Capture hooks are silent, always exit `0`, and stop after an 8-second deadline. Problems go to `.ctx/capture.log`.
-- **Config edits are idempotent and reversible.** `init` merges into `.claude/settings.json`, `.mcp.json` and `~/.codex/config.toml` without disturbing anything else, and `uninstall` removes only its own entries. A pre-existing file in standard JSON formatting comes back byte-for-byte; a non-standard layout is normalised once, with a `.ctx-bridge.bak` backup beside it.
+- **Config edits are idempotent and reversible.** `init` merges into `.claude/settings.json`, `.mcp.json` and `~/.codex/config.toml` without disturbing anything else, and `uninstall` removes only its own entries. A pre-existing file in standard JSON formatting comes back byte-for-byte; a non-standard layout is normalised once, with a `.ctx-handover.bak` backup beside it.
 - **`.ctx/` stays out of your commits** through `.git/info/exclude` (local, never committed).
 
 ### What `init` touches
@@ -161,8 +161,8 @@ Global flags: `--cwd <path>`, `--json`, `--quiet`. State always lives at the rep
 | File | Change |
 |---|---|
 | `.claude/settings.json` (or `~/.claude/settings.json` with `--scope user`) | Hook entries for `Stop`, `StopFailure`, `Interrupt`, `PreCompact`, `SessionStart` |
-| `.mcp.json` | A `ctx-bridge` server entry, project scope |
-| `~/.codex/config.toml` | A fenced `[mcp_servers.ctx-bridge]` block (skipped if Codex is not installed, unless you pass `--codex`) |
+| `.mcp.json` | A `ctx-handover` server entry, project scope |
+| `~/.codex/config.toml` | A fenced `[mcp_servers.ctx-handover]` block (skipped if Codex is not installed, unless you pass `--codex`) |
 | `.git/info/exclude` | A fenced `.ctx/` entry |
 
 The paths written are absolute and machine-specific. If your team commits `.claude/settings.json` or `.mcp.json`, prefer `--scope user`.

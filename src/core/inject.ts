@@ -66,7 +66,7 @@ export function buildHandoffText(
 
   const freshness = checkFreshness(cwd, state.workspace);
   const lines: string[] = [];
-  if (opts.format !== "markdown") lines.push(`ctx-bridge: handoff from the previous session (${state.capture.sourceAgent}, ${state.capture.triggerEvent}):`);
+  if (opts.format !== "markdown") lines.push(`ctx-handover: handoff from the previous session (${state.capture.sourceAgent}, ${state.capture.triggerEvent}):`);
   lines.push(...freshnessWarnings(state, freshness, opts.now));
 
   const used = () => lines.reduce((n, l) => n + l.length + 1, 0);

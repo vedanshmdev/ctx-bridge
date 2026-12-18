@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ctx-bridge CLI. Commands: capture (incl. --from-hook), inject, status, inspect, clear, rescue, mcp, init, uninstall.
+// ctx-handover CLI. Commands: capture (incl. --from-hook), inject, status, inspect, clear, rescue, mcp, init, uninstall.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -139,14 +139,14 @@ function captureCmd(o: CaptureOpts): Handler {
   return async (io, cwd, g) => {
     const trigger = (o.event ?? "manual") as TriggerEvent;
     if (!TRIGGER_EVENTS.includes(trigger)) {
-      io.err(`ctx-bridge: unknown --event "${o.event}". Expected one of: ${TRIGGER_EVENTS.join(", ")}\n`);
+      io.err(`ctx-handover: unknown --event "${o.event}". Expected one of: ${TRIGGER_EVENTS.join(", ")}\n`);
       return 1;
     }
     let transcriptPath: string | null = null;
     if (o.transcript) {
       transcriptPath = path.resolve(o.transcript);
       if (!fs.existsSync(transcriptPath)) {
-        io.err(`ctx-bridge: transcript not found: ${transcriptPath}\n`);
+        io.err(`ctx-handover: transcript not found: ${transcriptPath}\n`);
         return 1;
       }
     }
@@ -164,7 +164,7 @@ function statusCmd(check: boolean): Handler {
     const { state } = readState(cwd);
     if (!state) {
       if (g.json) io.out(JSON.stringify({ state: null }) + "\n");
-      else io.out("No handoff state. Run `ctx-bridge capture` first.\n");
+      else io.out("No handoff state. Run `ctx-handover capture` first.\n");
       return check ? 2 : 0;
     }
     const regenerated = regenerateHandoffIfStale(cwd);
@@ -189,7 +189,7 @@ function inspectCmd(o: { layer: string; file?: string; raw?: boolean }): Handler
   return async (io, cwd, g) => {
     const { state } = readState(cwd);
     if (!state) {
-      io.err("ctx-bridge: no handoff state to inspect.\n");
+      io.err("ctx-handover: no handoff state to inspect.\n");
       return 1;
     }
     regenerateHandoffIfStale(cwd);
@@ -211,7 +211,7 @@ function clearCmd(yes: boolean): Handler {
   return async (io, cwd, g) => {
     if (!yes) {
       if (!io.isTTY) {
-        io.err("ctx-bridge: refusing to clear without --yes in a non-interactive session.\n");
+        io.err("ctx-handover: refusing to clear without --yes in a non-interactive session.\n");
         return 1;
       }
       if (!(await io.confirm("Delete .ctx/state.json and .ctx/HANDOFF.md? [y/N] "))) {
@@ -248,27 +248,27 @@ function rescueCmd(o: RescueOpts): Handler {
     let sessionId: string | null = null;
     if (o.transcript) {
       file = path.resolve(o.transcript);
-      if (!fs.existsSync(file)) { io.err(`ctx-bridge: transcript not found: ${file}\n`); return 1; }
+      if (!fs.existsSync(file)) { io.err(`ctx-handover: transcript not found: ${file}\n`); return 1; }
     } else if (o.session) {
       const s = find(o.session);
-      if (s && s.file.toLowerCase().endsWith(".zst")) { io.err(`ctx-bridge: ${COMPRESSED_ROLLOUT_ERROR}: ${s.file}\n`); return 1; }
-      if (!s) { io.err(`ctx-bridge: no session "${o.session}" under ${projectsDir}\n`); return 1; }
-      if (s.cwd && !isInsidePath(s.cwd, repo)) io.err(`ctx-bridge: warning: session was recorded in ${s.cwd}, not in ${repo}\n`);
+      if (s && s.file.toLowerCase().endsWith(".zst")) { io.err(`ctx-handover: ${COMPRESSED_ROLLOUT_ERROR}: ${s.file}\n`); return 1; }
+      if (!s) { io.err(`ctx-handover: no session "${o.session}" under ${projectsDir}\n`); return 1; }
+      if (s.cwd && !isInsidePath(s.cwd, repo)) io.err(`ctx-handover: warning: session was recorded in ${s.cwd}, not in ${repo}\n`);
       file = s.file;
       sessionId = s.id;
     } else if (o.latest) {
       const rows = await summarizeSessions(list(5), o.agent);
-      if (rows.length === 0) { io.err(`ctx-bridge: no ${label} sessions recorded for ${repo}\n`); return 1; }
+      if (rows.length === 0) { io.err(`ctx-handover: no ${label} sessions recorded for ${repo}\n`); return 1; }
       io.err("Candidate sessions (newest first):\n" + rows.map((r, i) => `${i === 0 ? ">" : " "} ${r.id}  ${new Date(r.mtimeMs).toISOString()}  ${(r.goal ?? "(no prompt)").replace(/\s+/g, " ").slice(0, 60)}\n`).join(""));
       if (!io.isTTY) {
-        io.err("ctx-bridge: refusing to pick a session non-interactively. Re-run with --session <id>.\n");
+        io.err("ctx-handover: refusing to pick a session non-interactively. Re-run with --session <id>.\n");
         return 1;
       }
       if (!(await io.confirm(`Capture from ${rows[0]!.id}? [y/N] `))) { io.out("Aborted.\n"); return 1; }
       file = rows[0]!.file;
       sessionId = rows[0]!.id;
     } else {
-      io.err("ctx-bridge: rescue needs one of --list, --latest, --session <id> or --transcript <path>.\n");
+      io.err("ctx-handover: rescue needs one of --list, --latest, --session <id> or --transcript <path>.\n");
       return 1;
     }
 
@@ -310,7 +310,7 @@ function initCmd(o: InitOpts): Handler {
   return async (io, cwd, g) => {
     const cli = resolveCliPath();
     if (!cli) {
-      io.err("ctx-bridge: dist/cli/index.js not found. Run `npm run build` first; hooks must point at the built CLI.\n");
+      io.err("ctx-handover: dist/cli/index.js not found. Run `npm run build` first; hooks must point at the built CLI.\n");
       return 1;
     }
     const explicit = Boolean(o.claude || o.codex);
@@ -390,12 +390,12 @@ export async function runCli(argv: string[], io: Io = defaultIo()): Promise<numb
     try {
       code = await build(opts)(io, cwd, g);
     } catch (e) {
-      io.err(`ctx-bridge: ${e instanceof Error ? e.message : String(e)}\n`);
+      io.err(`ctx-handover: ${e instanceof Error ? e.message : String(e)}\n`);
       code = 1;
     }
   };
 
-  const program = new Command("ctx-bridge")
+  const program = new Command("ctx-handover")
     .description("Local handoff snapshots for switching between Claude Code and Codex CLI")
     .option("--cwd <path>", "workspace directory (default: current directory)")
     .option("--json", "machine-readable output")
@@ -445,14 +445,14 @@ export async function runCli(argv: string[], io: Io = defaultIo()): Promise<numb
     .option("--dry-run", "show the result without writing")
     .action(run((o) => rescueCmd(o as unknown as RescueOpts)));
 
-  program.command("init").description("Register ctx-bridge hooks (Claude Code) and the MCP server (Codex); idempotent")
+  program.command("init").description("Register ctx-handover hooks (Claude Code) and the MCP server (Codex); idempotent")
     .addOption(new Option("--scope <scope>", "where to write Claude Code hooks").choices(["project", "user"]).default("project"))
     .option("--claude", "only configure Claude Code")
     .option("--codex", "only configure Codex (creates ~/.codex if missing)")
     .option("--dry-run", "show what would change without writing")
     .action(run((o) => initCmd(o as unknown as InitOpts)));
 
-  program.command("uninstall").description("Remove only ctx-bridge entries from Claude Code settings, Codex config and .git/info/exclude")
+  program.command("uninstall").description("Remove only ctx-handover entries from Claude Code settings, Codex config and .git/info/exclude")
     .option("--purge", "also delete this repo's .ctx/ directory")
     .option("--yes", "do not prompt for --purge")
     .option("--dry-run", "show what would change without writing")
@@ -464,7 +464,7 @@ export async function runCli(argv: string[], io: Io = defaultIo()): Promise<numb
   } catch (e) {
     if (hookMode) return 0;
     if (e instanceof CommanderError) return e.exitCode === 0 ? 0 : 1; // usage errors were already printed
-    io.err(`ctx-bridge: ${e instanceof Error ? e.message : String(e)}\n`);
+    io.err(`ctx-handover: ${e instanceof Error ? e.message : String(e)}\n`);
     return 1;
   }
 }

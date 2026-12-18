@@ -22,11 +22,11 @@ export function hookCommand(cliPath: string, sub: "capture" | "inject"): string 
   return sub === "capture" ? `node "${p}" capture --from-hook` : `node "${p}" inject`;
 }
 
-const BARE = /^\s*ctx-bridge\s+(capture|inject)\b/;
+const BARE = /^\s*ctx-handover\s+(capture|inject)\b/;
 const NODE_FORM = /^\s*node\s+"?[^"\n]*[\\/]dist[\\/]cli[\\/]index\.js"?\s+(capture|inject)\b/;
 
-/** True for commands this tool registers: `ctx-bridge capture|inject ...` or `node <...>/dist/cli/index.js capture|inject ...`. */
-export function isCtxBridgeCommand(command: unknown): boolean {
+/** True for commands this tool registers: `ctx-handover capture|inject ...` or `node <...>/dist/cli/index.js capture|inject ...`. */
+export function isCtxHandoverCommand(command: unknown): boolean {
   return typeof command === "string" && (BARE.test(command) || NODE_FORM.test(command));
 }
 
@@ -84,7 +84,7 @@ function load(file: string): Loaded {
 /** Before rewriting a file whose formatting we cannot reproduce, keep a one-time copy. */
 function backupIfNeeded(file: string, loaded: Loaded, notes: string[], opts: WriteOptions): void {
   if (!loaded.existed || loaded.canonical) return;
-  const bak = `${file}.ctx-bridge.bak`;
+  const bak = `${file}.ctx-handover.bak`;
   notes.push(`formatting was normalised; original saved as ${path.basename(bak)}`);
   if (!opts.dryRun && !fs.existsSync(bak)) fs.copyFileSync(file, bak);
 }
@@ -130,7 +130,7 @@ export function installClaudeHooks(file: string, cliPath: string, opts: WriteOpt
       for (const g of groups) {
         if (!isObj(g) || !Array.isArray(g.hooks)) continue;
         for (const h of g.hooks as HookEntry[]) {
-          if (!isObj(h) || !isCtxBridgeCommand(h.command)) continue;
+          if (!isObj(h) || !isCtxHandoverCommand(h.command)) continue;
           present = true;
           if (h.command !== command) { (h as Json).command = command; changed = true; notes.push(`${event}: command path refreshed`); }
         }
@@ -167,7 +167,7 @@ export function uninstallClaudeHooks(file: string, opts: WriteOptions = {}): Con
   }
   if (!loaded.existed) return result(label, file, "unchanged", "file does not exist");
   const { data } = loaded;
-  if (!isObj(data.hooks)) return result(label, file, "unchanged", "no ctx-bridge hooks");
+  if (!isObj(data.hooks)) return result(label, file, "unchanged", "no ctx-handover hooks");
 
   const hooks = data.hooks;
   let removedAny = false;
@@ -179,7 +179,7 @@ export function uninstallClaudeHooks(file: string, opts: WriteOptions = {}): Con
     const kept: unknown[] = [];
     for (const g of groups) {
       if (!isObj(g) || !Array.isArray(g.hooks)) { kept.push(g); continue; }
-      const inner = (g.hooks as unknown[]).filter((h) => !(isObj(h) && isCtxBridgeCommand(h.command)));
+      const inner = (g.hooks as unknown[]).filter((h) => !(isObj(h) && isCtxHandoverCommand(h.command)));
       if (inner.length === g.hooks.length) { kept.push(g); continue; }
       touched = true;
       if (inner.length > 0) { g.hooks = inner; kept.push(g); } // the user's own hooks in the same group stay
@@ -190,7 +190,7 @@ export function uninstallClaudeHooks(file: string, opts: WriteOptions = {}): Con
     else delete hooks[event];
   }
 
-  if (!removedAny) return result(label, file, "unchanged", "no ctx-bridge hooks");
+  if (!removedAny) return result(label, file, "unchanged", "no ctx-handover hooks");
   if (Object.keys(hooks).length === 0) delete data.hooks;
 
   const notes: string[] = [];
@@ -207,12 +207,12 @@ export function uninstallClaudeHooks(file: string, opts: WriteOptions = {}): Con
 // ---- Claude Code MCP registration (.mcp.json) -----------------------------
 // Hooks save and inject the handoff automatically; the MCP server is what lets the agent itself call
 // get_handoff / get_handoff_details / checkpoint_state / clear_handoff.
-// Project scope: a `ctx-bridge` entry under `mcpServers` in `<repo>/.mcp.json` (stdio is the default
+// Project scope: a `ctx-handover` entry under `mcpServers` in `<repo>/.mcp.json` (stdio is the default
 // transport, so no `type` is needed). Claude Code asks the user to approve a project server on first use.
 // User scope lives in ~/.claude.json, which Claude Code rewrites constantly; we never edit it and print
 // the equivalent `claude mcp add` command instead.
 
-export const MCP_SERVER_NAME = "ctx-bridge";
+export const MCP_SERVER_NAME = "ctx-handover";
 
 export function claudeMcpPath(repoRoot: string): string {
   return path.join(repoRoot, ".mcp.json");
@@ -225,12 +225,12 @@ export function claudeMcpUserCommand(cliPath: string): string {
 
 const OUR_ARGS_PATH = /[\\/]dist[\\/]cli[\\/]index\.js$/;
 
-/** `node <...>/dist/cli/index.js mcp` or a bare `ctx-bridge mcp`: entries this tool writes. Anything else is the user's. */
+/** `node <...>/dist/cli/index.js mcp` or a bare `ctx-handover mcp`: entries this tool writes. Anything else is the user's. */
 function isOurMcpEntry(v: unknown): boolean {
   if (!isObj(v) || !Array.isArray(v.args)) return false;
   const [first, second] = v.args as unknown[];
   if (v.command === "node") return typeof first === "string" && OUR_ARGS_PATH.test(first) && second === "mcp";
-  return v.command === "ctx-bridge" && first === "mcp";
+  return v.command === "ctx-handover" && first === "mcp";
 }
 
 function mcpServersOf(data: Json, file: string): Json {
@@ -239,7 +239,7 @@ function mcpServersOf(data: Json, file: string): Json {
   return data.mcpServers;
 }
 
-/** Add (or refresh) our `mcpServers.ctx-bridge` entry. Other servers, other keys and extra fields on our entry are preserved. */
+/** Add (or refresh) our `mcpServers.ctx-handover` entry. Other servers, other keys and extra fields on our entry are preserved. */
 export function installClaudeMcp(file: string, cliPath: string, opts: WriteOptions = {}): ConfigResult {
   const label = "claude mcp";
   let loaded: Loaded;
@@ -293,11 +293,11 @@ export function uninstallClaudeMcp(file: string, opts: WriteOptions = {}): Confi
   }
   if (!loaded.existed) return result(label, file, "unchanged", "file does not exist");
   const { data } = loaded;
-  if (!isObj(data.mcpServers)) return result(label, file, "unchanged", "no ctx-bridge server");
+  if (!isObj(data.mcpServers)) return result(label, file, "unchanged", "no ctx-handover server");
 
   const servers = data.mcpServers;
   const existing = servers[MCP_SERVER_NAME];
-  if (existing === undefined) return result(label, file, "unchanged", "no ctx-bridge server");
+  if (existing === undefined) return result(label, file, "unchanged", "no ctx-handover server");
   if (!isOurMcpEntry(existing)) return result(label, file, "unchanged", `unmanaged "${MCP_SERVER_NAME}" server left alone`);
 
   delete servers[MCP_SERVER_NAME];

@@ -537,7 +537,7 @@ describe("stdio transport (built CLI)", () => {
   before(() => { cli = ensureBuilt(); });
   const env = () => Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === "string"));
 
-  test("the SDK client can list tools and call get_handoff against `ctx-bridge mcp`", async () => {
+  test("the SDK client can list tools and call get_handoff against `ctx-handover mcp`", async () => {
     const d = await capturedRepo();
     const transport = new StdioClientTransport({ command: process.execPath, args: [cli, "mcp"], cwd: d, env: env(), stderr: "pipe" });
     const client = new Client({ name: "stdio-test", version: "1.0.0" });

@@ -12,7 +12,7 @@ import {
   hookCommand,
   installClaudeHooks,
   installClaudeMcp,
-  isCtxBridgeCommand,
+  isCtxHandoverCommand,
   uninstallClaudeHooks,
   uninstallClaudeMcp,
 } from "../src/config/claude.js";
@@ -25,8 +25,8 @@ afterEach(() => { while (dirs.length) rm(dirs.pop()!); });
 const tmp = () => { const d = tmpDir("ctxb-cfg-"); dirs.push(d); return d; };
 const repo = () => { const d = makeRepo(); dirs.push(d); return d; };
 
-const CLI = "C:\\tools\\ctx-bridge\\dist\\cli\\index.js";
-const CLI2 = "D:\\elsewhere\\ctx-bridge\\dist\\cli\\index.js";
+const CLI = "C:\\tools\\ctx-handover\\dist\\cli\\index.js";
+const CLI2 = "D:\\elsewhere\\ctx-handover\\dist\\cli\\index.js";
 const read = (f: string) => fs.readFileSync(f, "utf8");
 
 // ---- fence ---------------------------------------------------------------
@@ -86,20 +86,20 @@ describe("fence: apply/remove are exact inverses", () => {
 
 describe("hook command helpers", () => {
   test("hookCommand uses forward slashes and a quoted node invocation", () => {
-    assert.equal(hookCommand(CLI, "capture"), 'node "C:/tools/ctx-bridge/dist/cli/index.js" capture --from-hook');
-    assert.equal(hookCommand(CLI, "inject"), 'node "C:/tools/ctx-bridge/dist/cli/index.js" inject');
+    assert.equal(hookCommand(CLI, "capture"), 'node "C:/tools/ctx-handover/dist/cli/index.js" capture --from-hook');
+    assert.equal(hookCommand(CLI, "inject"), 'node "C:/tools/ctx-handover/dist/cli/index.js" inject');
   });
 
-  test("isCtxBridgeCommand recognises our forms and nothing else", () => {
-    assert.equal(isCtxBridgeCommand(hookCommand(CLI, "capture")), true);
-    assert.equal(isCtxBridgeCommand(hookCommand(CLI2, "inject")), true);
-    assert.equal(isCtxBridgeCommand("ctx-bridge capture --from-hook"), true);
-    assert.equal(isCtxBridgeCommand("ctx-bridge inject"), true);
-    assert.equal(isCtxBridgeCommand('node "/x/dist/cli/index.js" status'), false);
-    assert.equal(isCtxBridgeCommand("echo ctx-bridge capture"), false);
-    assert.equal(isCtxBridgeCommand("my-own-hook.sh"), false);
-    assert.equal(isCtxBridgeCommand(undefined), false);
-    assert.equal(isCtxBridgeCommand(42), false);
+  test("isCtxHandoverCommand recognises our forms and nothing else", () => {
+    assert.equal(isCtxHandoverCommand(hookCommand(CLI, "capture")), true);
+    assert.equal(isCtxHandoverCommand(hookCommand(CLI2, "inject")), true);
+    assert.equal(isCtxHandoverCommand("ctx-handover capture --from-hook"), true);
+    assert.equal(isCtxHandoverCommand("ctx-handover inject"), true);
+    assert.equal(isCtxHandoverCommand('node "/x/dist/cli/index.js" status'), false);
+    assert.equal(isCtxHandoverCommand("echo ctx-handover capture"), false);
+    assert.equal(isCtxHandoverCommand("my-own-hook.sh"), false);
+    assert.equal(isCtxHandoverCommand(undefined), false);
+    assert.equal(isCtxHandoverCommand(42), false);
   });
 
   test("claudeSettingsPath: project scope under the repo, user scope honours CLAUDE_CONFIG_DIR", () => {
@@ -175,7 +175,7 @@ describe("installClaudeHooks", () => {
     const s = settings(f);
     for (const e of EVENTS) {
       assert.equal(s.hooks[e]!.length, 1);
-      assert.ok(s.hooks[e]![0]!.hooks[0]!.command.includes("D:/elsewhere/ctx-bridge"));
+      assert.ok(s.hooks[e]![0]!.hooks[0]!.command.includes("D:/elsewhere/ctx-handover"));
     }
   });
 
@@ -187,7 +187,7 @@ describe("installClaudeHooks", () => {
       const r = installClaudeHooks(f, CLI);
       assert.equal(r.action, "error", text);
       assert.equal(read(f), text);
-      assert.ok(!fs.existsSync(f + ".ctx-bridge.bak"));
+      assert.ok(!fs.existsSync(f + ".ctx-handover.bak"));
     }
   });
 
@@ -212,10 +212,10 @@ describe("installClaudeHooks", () => {
     fs.writeFileSync(f, minified);
     const r = installClaudeHooks(f, CLI);
     assert.ok(r.notes.some((n) => /normalised/.test(n)));
-    assert.equal(read(f + ".ctx-bridge.bak"), minified);
+    assert.equal(read(f + ".ctx-handover.bak"), minified);
     // a later refresh must not overwrite the first backup
     installClaudeHooks(f, CLI2);
-    assert.equal(read(f + ".ctx-bridge.bak"), minified);
+    assert.equal(read(f + ".ctx-handover.bak"), minified);
   });
 
   test("--dry-run reports the change and writes nothing", () => {
@@ -226,7 +226,7 @@ describe("installClaudeHooks", () => {
     fs.writeFileSync(f, '{"model":"x"}');
     installClaudeHooks(f, CLI, { dryRun: true });
     assert.equal(read(f), '{"model":"x"}');
-    assert.ok(!fs.existsSync(f + ".ctx-bridge.bak"));
+    assert.ok(!fs.existsSync(f + ".ctx-handover.bak"));
   });
 });
 
@@ -275,7 +275,7 @@ describe("uninstallClaudeHooks", () => {
 
   test("lookalike commands that are not ours are never removed", () => {
     const f = path.join(tmp(), "settings.json");
-    const original = canonical({ hooks: { Stop: [{ hooks: [{ type: "command", command: "echo ctx-bridge capture" }, { type: "command", command: 'node "/x/dist/cli/index.js" status' }] }] } });
+    const original = canonical({ hooks: { Stop: [{ hooks: [{ type: "command", command: "echo ctx-handover capture" }, { type: "command", command: 'node "/x/dist/cli/index.js" status' }] }] } });
     fs.writeFileSync(f, original);
     assert.equal(uninstallClaudeHooks(f).action, "unchanged");
     assert.equal(read(f), original);
@@ -311,18 +311,18 @@ describe("uninstallClaudeHooks", () => {
 
 describe("claude .mcp.json registration", () => {
   const mcp = (f: string) => JSON.parse(read(f)) as { mcpServers: Record<string, any> } & Record<string, unknown>;
-  const OURS = { command: "node", args: ["C:/tools/ctx-bridge/dist/cli/index.js", "mcp"] };
+  const OURS = { command: "node", args: ["C:/tools/ctx-handover/dist/cli/index.js", "mcp"] };
 
   test("claudeMcpPath is <repo>/.mcp.json; the user-scope command is printed, not executed", () => {
     assert.equal(claudeMcpPath("/r"), path.join("/r", ".mcp.json"));
-    assert.equal(claudeMcpUserCommand(CLI), 'claude mcp add --scope user ctx-bridge -- node "C:/tools/ctx-bridge/dist/cli/index.js" mcp');
+    assert.equal(claudeMcpUserCommand(CLI), 'claude mcp add --scope user ctx-handover -- node "C:/tools/ctx-handover/dist/cli/index.js" mcp');
   });
 
   test("creates .mcp.json with a stdio entry (no type needed) and forward-slash paths", () => {
     const f = path.join(tmp(), ".mcp.json");
     const r = installClaudeMcp(f, CLI);
     assert.equal(r.action, "created");
-    assert.deepEqual(mcp(f), { mcpServers: { "ctx-bridge": OURS } });
+    assert.deepEqual(mcp(f), { mcpServers: { "ctx-handover": OURS } });
     assert.ok(read(f).endsWith("\n"));
   });
 
@@ -335,25 +335,25 @@ describe("claude .mcp.json registration", () => {
     const r = installClaudeMcp(f, CLI2);
     assert.equal(r.action, "updated");
     assert.ok(r.notes.some((n) => /path refreshed/.test(n)));
-    assert.deepEqual(mcp(f).mcpServers["ctx-bridge"].args, ["D:/elsewhere/ctx-bridge/dist/cli/index.js", "mcp"]);
+    assert.deepEqual(mcp(f).mcpServers["ctx-handover"].args, ["D:/elsewhere/ctx-handover/dist/cli/index.js", "mcp"]);
   });
 
   test("preserves other servers, other keys and extra fields on our own entry", () => {
     const f = path.join(tmp(), ".mcp.json");
     fs.writeFileSync(f, canonical({
-      mcpServers: { github: { type: "http", url: "https://example.test/mcp" }, "ctx-bridge": { command: "ctx-bridge", args: ["mcp"], env: { DEBUG: "1" } } },
+      mcpServers: { github: { type: "http", url: "https://example.test/mcp" }, "ctx-handover": { command: "ctx-handover", args: ["mcp"], env: { DEBUG: "1" } } },
       note: "keep me",
     }));
     assert.equal(installClaudeMcp(f, CLI).action, "updated"); // the bare form is ours: upgraded to the node form
     const s = mcp(f);
     assert.deepEqual(Object.keys(s), ["mcpServers", "note"]);
     assert.deepEqual(s.mcpServers.github, { type: "http", url: "https://example.test/mcp" });
-    assert.deepEqual(s.mcpServers["ctx-bridge"], { ...OURS, env: { DEBUG: "1" } });
+    assert.deepEqual(s.mcpServers["ctx-handover"], { ...OURS, env: { DEBUG: "1" } });
   });
 
-  test("an unmanaged server that happens to be named ctx-bridge is never touched", () => {
+  test("an unmanaged server that happens to be named ctx-handover is never touched", () => {
     const f = path.join(tmp(), ".mcp.json");
-    const original = canonical({ mcpServers: { "ctx-bridge": { command: "python", args: ["my_server.py"] } } });
+    const original = canonical({ mcpServers: { "ctx-handover": { command: "python", args: ["my_server.py"] } } });
     fs.writeFileSync(f, original);
     assert.equal(installClaudeMcp(f, CLI).action, "skipped");
     assert.equal(read(f), original);
@@ -415,7 +415,7 @@ describe("codex config.toml", () => {
   });
 
   test("the block registers the MCP server with forward-slash paths", () => {
-    assert.deepEqual(codexBlockBody(CLI), ["[mcp_servers.ctx-bridge]", 'command = "node"', 'args = ["C:/tools/ctx-bridge/dist/cli/index.js", "mcp"]']);
+    assert.deepEqual(codexBlockBody(CLI), ["[mcp_servers.ctx-handover]", 'command = "node"', 'args = ["C:/tools/ctx-handover/dist/cli/index.js", "mcp"]']);
   });
 
   test("without ~/.codex it skips (Codex not installed), unless forced", () => {
@@ -424,7 +424,7 @@ describe("codex config.toml", () => {
     assert.equal(r.action, "skipped");
     assert.ok(!fs.existsSync(path.dirname(f)));
     assert.equal(installCodexConfig(f, CLI, { force: true }).action, "created");
-    assert.ok(read(f).includes("[mcp_servers.ctx-bridge]"));
+    assert.ok(read(f).includes("[mcp_servers.ctx-handover]"));
   });
 
   test("appends to an existing config, is idempotent, refreshes a changed path", () => {
@@ -439,12 +439,12 @@ describe("codex config.toml", () => {
     assert.equal(read(f), once);
     assert.equal(installCodexConfig(f, CLI2).action, "updated");
     assert.ok(read(f).includes("D:/elsewhere"));
-    assert.equal((read(f).match(/\[mcp_servers\.ctx-bridge\]/g) ?? []).length, 1);
+    assert.equal((read(f).match(/\[mcp_servers\.ctx-handover\]/g) ?? []).length, 1);
   });
 
-  test("an unmanaged [mcp_servers.ctx-bridge] table is the user's: left alone on install and uninstall", () => {
+  test("an unmanaged [mcp_servers.ctx-handover] table is the user's: left alone on install and uninstall", () => {
     const f = path.join(tmp(), "config.toml");
-    const text = '[mcp_servers.ctx-bridge]\ncommand = "custom"\n';
+    const text = '[mcp_servers.ctx-handover]\ncommand = "custom"\n';
     fs.writeFileSync(f, text);
     const r = installCodexConfig(f, CLI);
     assert.equal(r.action, "skipped");

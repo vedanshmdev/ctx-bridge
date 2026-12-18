@@ -20,14 +20,14 @@ const tomlString = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/
 
 export function codexBlockBody(cliPath: string): string[] {
   return [
-    "[mcp_servers.ctx-bridge]",
+    "[mcp_servers.ctx-handover]",
     'command = "node"',
     `args = [${tomlString(cliPath.replace(/\\/g, "/"))}, "mcp"]`,
   ];
 }
 
 // A server table of ours that is NOT inside our fence: the user (or an older setup) owns it.
-const UNFENCED_TABLE = /^\s*\[\s*mcp_servers\s*\.\s*(?:"ctx-bridge"|'ctx-bridge'|ctx-bridge)\s*\]/m;
+const UNFENCED_TABLE = /^\s*\[\s*mcp_servers\s*\.\s*(?:"ctx-handover"|'ctx-handover'|ctx-handover)\s*\]/m;
 
 export function installCodexConfig(file: string, cliPath: string, opts: WriteOptions & { force?: boolean } = {}): ConfigResult {
   const label = "codex mcp";
@@ -38,7 +38,7 @@ export function installCodexConfig(file: string, cliPath: string, opts: WriteOpt
 
   const text = existing ?? "";
   if (!hasBlock(text) && UNFENCED_TABLE.test(text)) {
-    return result(label, file, "skipped", "an unmanaged [mcp_servers.ctx-bridge] table already exists; left alone");
+    return result(label, file, "skipped", "an unmanaged [mcp_servers.ctx-handover] table already exists; left alone");
   }
 
   const next = applyBlock(text, codexBlockBody(cliPath));
@@ -53,7 +53,7 @@ export function uninstallCodexConfig(file: string, opts: WriteOptions = {}): Con
   if (text === null) return result(label, file, "unchanged", "file does not exist");
   const r = removeBlock(text);
   if (!r.removed) {
-    return result(label, file, "unchanged", UNFENCED_TABLE.test(text) ? "unmanaged [mcp_servers.ctx-bridge] table left alone" : "no ctx-bridge block");
+    return result(label, file, "unchanged", UNFENCED_TABLE.test(text) ? "unmanaged [mcp_servers.ctx-handover] table left alone" : "no ctx-handover block");
   }
   if (r.text === "") {
     if (!opts.dryRun) fs.unlinkSync(file); // the file existed only to hold our block
